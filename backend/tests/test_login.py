@@ -1,5 +1,6 @@
 import jwt
 import pytest
+from argon2 import PasswordHasher
 from sqlalchemy import update
 
 from app.config import get_settings
@@ -10,7 +11,7 @@ ACCOUNT = {
     "username": "Sahil",
     "email": "sahil@example.com",
     "display_name": "Sahil S",
-    "password": "correct horse battery",
+    "password": "Correct-horse-7",
 }
 
 
@@ -104,3 +105,12 @@ async def test_damaged_stored_hash_is_a_normal_failure(client, session, account)
 )
 async def test_invalid_input_is_rejected(client, identifier, password):
     assert (await log_in(client, identifier, password)).status_code == 422
+
+
+async def test_accounts_older_than_the_password_rules_can_still_log_in(
+    client, session, account
+):
+    old = PasswordHasher().hash("simple")
+    await session.execute(update(User).values(password_hash=old))
+    await session.commit()
+    assert (await log_in(client, password="simple")).status_code == 200

@@ -10,7 +10,7 @@ ACCOUNT = {
     "username": "sahil",
     "email": "sahil@example.com",
     "display_name": "Sahil",
-    "password": "correct horse battery",
+    "password": "Correct-horse-7",
 }
 
 

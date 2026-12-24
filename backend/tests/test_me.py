@@ -8,7 +8,7 @@ from sqlalchemy import delete
 from app.config import get_settings
 from app.models import User
 
-PASSWORD = "correct horse battery"
+PASSWORD = "Correct-horse-7"
 
 
 async def register(client, username):

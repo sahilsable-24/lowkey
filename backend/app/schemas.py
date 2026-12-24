@@ -10,7 +10,11 @@ from pydantic import (
     Field,
     SecretStr,
     StringConstraints,
+    field_validator,
 )
+from pydantic_core import PydanticCustomError
+
+from app import passwords
 
 Username = Annotated[
     str,
@@ -36,6 +40,16 @@ class RegisterRequest(BaseModel):
     email: Email
     display_name: DisplayName
     password: SecretStr = Field(min_length=8, max_length=128)
+
+    @field_validator("password")
+    @classmethod
+    def strong_enough(cls, value: SecretStr) -> SecretStr:
+        if problem := passwords.problem(value.get_secret_value()):
+            # Passed as a value, so nothing in the message is treated as a template.
+            raise PydanticCustomError(
+                "weak_password", "{problem}", {"problem": problem}
+            )
+        return value
 
 
 class LoginRequest(BaseModel):

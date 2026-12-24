@@ -10,7 +10,7 @@ VALID = {
     "username": "Sahil",
     "email": "sahil@example.com",
     "display_name": "Sahil S",
-    "password": "correct horse battery",
+    "password": "Correct-horse-7",
 }
 
 
@@ -70,8 +70,8 @@ async def test_simultaneous_signups_only_one_wins(client, session):
         ("email", "not-an-email"),
         ("display_name", "   "),
         ("display_name", "bad\x00name"),
-        ("password", "short12"),
-        ("password", "a" * 129),
+        ("password", "Short1!"),
+        ("password", "Aa1!" * 32 + "a"),
     ],
 )
 async def test_invalid_details_are_rejected(client, session, field, value):
@@ -80,6 +80,34 @@ async def test_invalid_details_are_rejected(client, session, field, value):
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", field]
     assert await count_users(session) == 0
+
+
+@pytest.mark.parametrize(
+    ("password", "message"),
+    [
+        ("lower-case-7", "Add a capital letter."),
+        ("UPPER-CASE-7", "Add a small letter."),
+        ("No-Numbers-Here", "Add a number."),
+        ("NoSpecials77", "Add a special character."),
+        ("Spaces do not count 7", "Add a special character."),
+        ("justletters", "Add a capital letter, a number, a special character."),
+        ("Password1!", "That password is too easy to guess."),
+        ("P@ssw0rd123!", "That password is too easy to guess."),
+    ],
+)
+async def test_weak_passwords_are_refused(client, session, password, message):
+    response = await client.post("/auth/register", json=VALID | {"password": password})
+
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["body", "password"]
+    assert response.json()["detail"][0]["msg"].startswith(message)
+    assert await count_users(session) == 0
+
+
+@pytest.mark.parametrize("password", ["Aa1!aaaa", "My password is 7 kittens!", "Привет-7a"])
+async def test_strong_passwords_are_accepted(client, password):
+    response = await client.post("/auth/register", json=VALID | {"password": password})
+    assert response.status_code == 201
 
 
 @pytest.mark.parametrize("field", list(VALID))

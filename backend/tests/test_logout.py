@@ -5,7 +5,7 @@ from sqlalchemy import func, select
 
 from app.models import RefreshToken
 
-PASSWORD = "correct horse battery"
+PASSWORD = "Correct-horse-7"
 
 
 @pytest.fixture

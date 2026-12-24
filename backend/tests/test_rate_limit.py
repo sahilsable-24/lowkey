@@ -13,7 +13,7 @@ from app import rate_limit
 from app.main import app
 from app.redis import redis_client
 
-PASSWORD = "correct horse battery"
+PASSWORD = "Correct-horse-7"
 
 
 @asynccontextmanager
