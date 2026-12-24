@@ -1,7 +1,7 @@
 // The user's own keys. One pair receives chat keys, the other signs messages. The server
 // stores the private halves only in locked form.
 
-import type { components } from "./api-types";
+import type { components } from "../api/types";
 import { fromText, toBytes, toText } from "./encoding";
 import { labelled } from "./password-secrets";
 

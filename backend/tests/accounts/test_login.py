@@ -4,7 +4,7 @@ import jwt
 import pytest
 from sqlalchemy import update
 
-from app.config import get_settings
+from app.core.config import get_settings
 from app.models import User
 from app.routers import auth
 from tests.helpers import KEYS, SALT, login_code

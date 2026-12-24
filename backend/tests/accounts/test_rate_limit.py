@@ -9,9 +9,9 @@ from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 from starlette.requests import Request
 
-from app import rate_limit
+from app.core.redis import redis_client
 from app.main import app
-from app.redis import redis_client
+from app.services import rate_limit
 from tests.helpers import KEYS, SALT, login_code
 
 PASSWORD = "Correct-horse-7"

@@ -1,5 +1,5 @@
 import createClient from "openapi-fetch";
-import type { paths } from "./api-types";
+import type { paths } from "./types";
 
 export const tryAgain =
   "Something went wrong. Check your connection and try again.";

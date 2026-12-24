@@ -2,9 +2,9 @@ from typing import Annotated
 
 from fastapi import Cookie, Depends, HTTPException, status
 
-from app.db import SessionDep
+from app.core.db import SessionDep
 from app.models import User
-from app.security import ACCESS_COOKIE, read_access_token
+from app.services.security import ACCESS_COOKIE, read_access_token
 
 
 async def get_current_user(
@@ -12,9 +12,9 @@ async def get_current_user(
     token: Annotated[str | None, Cookie(alias=ACCESS_COOKIE)] = None,
 ) -> User:
     """Add to any route that needs a logged-in user."""
-    user_id = read_access_token(token) if token else None
+    access = read_access_token(token) if token else None
     # Look the user up every time, so a deleted account is locked out at once.
-    user = await session.get(User, user_id) if user_id else None
+    user = await session.get(User, access.user_id) if access else None
     if user is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please log in.")
     return user

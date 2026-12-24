@@ -1,5 +1,5 @@
-import { Logo } from "@/components/logo";
-import { Statement } from "@/components/statement";
+import { Logo } from "@/components/brand/logo";
+import { Statement } from "@/components/brand/statement";
 import { ButtonLink } from "@/components/ui/button";
 
 export default function Home() {

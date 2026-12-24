@@ -6,7 +6,7 @@ from sqlalchemy import func, select, true
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
-from app.db import SessionDep
+from app.core.db import SessionDep
 from app.dependencies import CurrentUser
 from app.models import (
     Conversation,
@@ -16,7 +16,7 @@ from app.models import (
     User,
     UserKeys,
 )
-from app.schemas import (
+from app.schemas.conversations import (
     ConversationOut,
     Member,
     MessageOut,
@@ -25,6 +25,7 @@ from app.schemas import (
     NewConversationKey,
     NewMessage,
 )
+from app.services.realtime import send_to_users
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -183,7 +184,10 @@ async def send_message(
     user: CurrentUser,
     session: SessionDep,
 ) -> MessageOut:
-    """Save a locked message. Sending the same `client_id` again changes nothing."""
+    """Save a locked message and deliver it live to everyone in the chat.
+
+    Sending the same `client_id` again changes nothing.
+    """
     if data.key_number != await _latest_key_number(session, conversation_id):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Use the latest key for this chat."
@@ -196,6 +200,7 @@ async def send_message(
         .on_conflict_do_nothing(constraint="uq_messages_client_id")
         .returning(Message)
     )
+    is_new = message is not None
     if message is None:
         message = await session.scalar(
             select(Message).where(
@@ -204,8 +209,20 @@ async def send_message(
                 Message.client_id == data.client_id,
             )
         )
+    # Looked up for every message, so people who left stop receiving at once.
+    members = await session.scalars(
+        select(ConversationMember.user_id).where(
+            ConversationMember.conversation_id == conversation_id
+        )
+    )
+    member_ids = members.all()
     await session.commit()
-    return MessageOut.model_validate(message)
+
+    saved = MessageOut.model_validate(message)
+    if is_new:
+        # The sender is included, for their other devices.
+        await send_to_users(member_ids, "message:new", saved)
+    return saved
 
 
 async def _latest_key_number(session: SessionDep, conversation_id: uuid.UUID) -> int:

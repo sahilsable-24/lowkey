@@ -1,9 +1,12 @@
-from fastapi import FastAPI
 import logging
 from contextlib import asynccontextmanager
-from app.config import get_settings
-from app.redis import redis_client
+
+from fastapi import FastAPI
+
+from app.core.config import get_settings
+from app.core.redis import redis_client
 from app.routers import auth, conversations, users
+from app.services.realtime import realtime_app
 
 logger = logging.getLogger("lowkey")
 
@@ -20,6 +23,7 @@ app = FastAPI(title="Lowkey API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(conversations.router)
+app.mount("/socket.io", realtime_app)
 
 @app.get("/health")
 async def health() -> dict[str,str]:

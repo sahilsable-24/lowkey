@@ -8,7 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "test": "node --import ./tests/setup.mjs --test tests/*.test.ts",
-    "types:api": "openapi-typescript http://127.0.0.1:8000/openapi.json -o lib/api-types.ts"
+    "types:api": "openapi-typescript http://127.0.0.1:8000/openapi.json -o lib/api/types.ts"
   },
   "dependencies": {
     "next": "16.5.3",

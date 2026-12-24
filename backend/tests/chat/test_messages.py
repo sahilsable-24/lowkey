@@ -3,7 +3,7 @@ import uuid
 
 import httpx
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from app.main import app
 from app.models import Conversation, ConversationKey, ConversationMember, Message
@@ -231,3 +231,104 @@ async def test_conversation_list(session, people):
     assert top["members"][0]["receive_public"] == KEYS["receive_public"]
 
     assert len((await asha.get("/conversations")).json()) == 1
+
+
+class Inbox:
+    """Collects what arrives on one live connection."""
+
+    def __init__(self, connection):
+        self.messages = []
+        self._arrived = asyncio.Condition()
+        connection.on("message:new", self._add)
+
+    async def _add(self, data):
+        async with self._arrived:
+            self.messages.append(data)
+            self._arrived.notify_all()
+
+    async def wait_for(self, last):
+        """Everything received up to and including this message."""
+        async with asyncio.timeout(3), self._arrived:
+            await self._arrived.wait_for(lambda: last in self.messages)
+        return self.messages
+
+
+@pytest.fixture
+def listen(connect):
+    async def _listen(browser):
+        return Inbox(await connect(browser.cookies["access_token"]))
+
+    return _listen
+
+
+async def test_messages_arrive_live_on_every_device_of_both_people(
+    chat, people, listen
+):
+    await with_key(chat, people)
+    sahil, asha = people["sahil"], people["asha"]
+    inboxes = [await listen(who) for who in (sahil, asha, asha)]
+
+    sent = []
+    for who in (sahil, asha, sahil):
+        sent.append((await who.post(f"{chat}/messages", json=message())).json())
+
+    for inbox in inboxes:
+        assert await inbox.wait_for(sent[-1]) == sent
+
+
+async def test_people_outside_the_chat_receive_nothing(chat, people, session, listen):
+    await with_key(chat, people)
+    sahil, asha, stranger = people.values()
+    other = await make_dm(session, sahil, stranger)
+    await sahil.post(f"{other}/keys", json=new_key(sahil, stranger))
+    inbox = await listen(stranger)
+
+    await sahil.post(f"{chat}/messages", json=message())
+    # Sent afterwards, so anything wrongly delivered would arrive before it.
+    theirs = (await sahil.post(f"{other}/messages", json=message())).json()
+
+    assert await inbox.wait_for(theirs) == [theirs]
+
+
+async def test_someone_removed_stops_receiving_at_once(
+    chat, people, session, listen
+):
+    await with_key(chat, people)
+    sahil, asha, stranger = people.values()
+    other = await make_dm(session, asha, stranger)
+    await asha.post(f"{other}/keys", json=new_key(asha, stranger))
+    inbox = await listen(asha)
+    before = (await sahil.post(f"{chat}/messages", json=message())).json()
+    await inbox.wait_for(before)
+
+    await session.execute(
+        delete(ConversationMember).where(
+            ConversationMember.conversation_id == uuid.UUID(chat.split("/")[-1]),
+            ConversationMember.user_id == uuid.UUID(asha.user_id),
+        )
+    )
+    await session.commit()
+    sent = await sahil.post(f"{chat}/messages", json=message())
+    assert sent.status_code == 201
+    last = (await stranger.post(f"{other}/messages", json=message())).json()
+
+    assert await inbox.wait_for(last) == [before, last]
+
+
+async def test_retries_and_refused_messages_are_not_delivered(chat, people, listen):
+    await with_key(chat, people)
+    sahil, asha = people["sahil"], people["asha"]
+    inbox = await listen(asha)
+    body = message()
+
+    first = (await sahil.post(f"{chat}/messages", json=body)).json()
+    await sahil.post(f"{chat}/messages", json=body)
+    refused = [
+        await sahil.post(f"{chat}/messages", json=message(number=2)),
+        await sahil.post(f"{chat}/messages", json=message(nonce="short")),
+        await people["stranger"].post(f"{chat}/messages", json=message()),
+    ]
+    assert [r.status_code for r in refused] == [409, 422, 404]
+    last = (await sahil.post(f"{chat}/messages", json=message())).json()
+
+    assert await inbox.wait_for(last) == [first, last]

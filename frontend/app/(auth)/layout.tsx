@@ -1,5 +1,5 @@
-import { Logo } from "@/components/logo";
-import { Statement } from "@/components/statement";
+import { Logo } from "@/components/brand/logo";
+import { Statement } from "@/components/brand/statement";
 
 /** Brand panel on the left, form on the right. Phones only get the form. */
 export default function AuthLayout({ children }: { children: React.ReactNode }) {

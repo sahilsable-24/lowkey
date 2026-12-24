@@ -5,10 +5,10 @@ import { useRouter } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { api, tryAgain } from "@/lib/api";
-import { saveDeviceKeys } from "@/lib/device-keys";
-import { unlockKeys } from "@/lib/keys";
-import { derivePasswordSecrets } from "@/lib/password-secrets";
+import { api, tryAgain } from "@/lib/api/client";
+import { saveDeviceKeys } from "@/lib/crypto/device-keys";
+import { unlockKeys } from "@/lib/crypto/keys";
+import { derivePasswordSecrets } from "@/lib/crypto/password-secrets";
 
 type Errors = { identifier?: string; password?: string; form?: string };
 

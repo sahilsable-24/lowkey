@@ -2,7 +2,7 @@ from redis.asyncio import Redis
 from redis.asyncio.retry import Retry
 from redis.backoff import NoBackoff
 
-from app.config import get_settings
+from app.core.config import get_settings
 
 # Give up quickly: Redis is a helper, so the app must keep working without it.
 redis_client = Redis.from_url(

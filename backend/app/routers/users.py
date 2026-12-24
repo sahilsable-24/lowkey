@@ -1,9 +1,9 @@
 from fastapi import APIRouter
 
-from app.db import SessionDep
+from app.core.db import SessionDep
 from app.dependencies import CurrentUser
 from app.models import UserKeys
-from app.schemas import MyKeys, UserPrivate
+from app.schemas.accounts import MyKeys, UserPrivate
 
 router = APIRouter(tags=["users"])
 

@@ -10,12 +10,14 @@ from pathlib import Path
 import asyncpg
 import httpx
 import pytest
+import socketio
+import uvicorn
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
-from app.config import get_settings
+from app.core.config import get_settings
 
 _worker = os.environ.get("PYTEST_XDIST_WORKER", "")  # "gw0", "gw1", ... or empty
 _number = int(_worker.removeprefix("gw")) + 1 if _worker else 0
@@ -37,9 +39,9 @@ os.environ["ENV"] = "test"
 os.environ["JWT_SECRET"] = "test-only-secret-that-is-long-enough"
 get_settings.cache_clear()
 
-from app.db import SessionLocal, engine  # noqa: E402
+from app.core.db import SessionLocal, engine  # noqa: E402
+from app.core.redis import redis_client  # noqa: E402
 from app.main import app  # noqa: E402
-from app.redis import redis_client  # noqa: E402
 
 assert engine.url.database == TEST_DB, "refusing to run tests outside the test database"
 assert redis_client.connection_pool.connection_kwargs["db"] == TEST_REDIS_DB
@@ -89,3 +91,39 @@ async def client(session):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture(scope="session")
+async def server(connections):
+    """A real server on a free port, because live connections need one."""
+    server = uvicorn.Server(
+        uvicorn.Config(app, host="127.0.0.1", port=0, lifespan="off", log_level="error")
+    )
+    running = asyncio.create_task(server.serve())
+    async with asyncio.timeout(10):
+        while not server.started:
+            await asyncio.sleep(0.01)
+    yield f"http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}"
+    server.should_exit = True
+    await running
+
+
+@pytest.fixture
+async def connect(server, session):
+    opened, reasons = [], []
+
+    async def _connect(token=None, **headers):
+        browser = socketio.AsyncClient(reconnection=False)
+        browser.on("connect_error", reasons.append)
+        opened.append(browser)
+        if token is not None:
+            headers["Cookie"] = f"other=1; access_token={token}"
+        await browser.connect(
+            server, headers=headers, transports=["websocket"], wait_timeout=5
+        )
+        return browser
+
+    _connect.reasons = reasons
+    yield _connect
+    for browser in opened:
+        await browser.disconnect()

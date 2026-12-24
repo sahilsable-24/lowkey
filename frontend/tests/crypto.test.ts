@@ -7,9 +7,9 @@ import {
   openChatKey,
   openMessage,
   toChatKey,
-} from "../lib/chat-crypto";
-import { createKeys, newRecoveryKey, recoveryUnlockKey, unlockKeys } from "../lib/keys";
-import { derivePasswordSecrets, kdfRounds, newSalt } from "../lib/password-secrets";
+} from "../lib/crypto/messages";
+import { createKeys, newRecoveryKey, recoveryUnlockKey, unlockKeys } from "../lib/crypto/keys";
+import { derivePasswordSecrets, kdfRounds, newSalt } from "../lib/crypto/password-secrets";
 
 const info = { conversationId: crypto.randomUUID(), keyNumber: 1 };
 const elsewhere = { ...info, conversationId: crypto.randomUUID() };

@@ -14,18 +14,19 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app import rate_limit, refresh_tokens
-from app.config import get_settings
-from app.db import SessionDep
+from app.core.config import get_settings
+from app.core.db import SessionDep
 from app.models import User, UserKeys
-from app.schemas import (
+from app.schemas.accounts import (
     LoginParameters,
     LoginParametersRequest,
     LoginRequest,
     RegisterRequest,
     UserPrivate,
 )
-from app.security import (
+from app.services import rate_limit, refresh_tokens
+from app.services.realtime import hang_up
+from app.services.security import (
     ACCESS_COOKIE,
     REFRESH_COOKIE,
     create_access_token,
@@ -47,13 +48,13 @@ UserAgent = Annotated[str | None, Header()]
 
 
 def _set_login_cookies(
-    response: Response, user_id: uuid.UUID, refresh_token: str
+    response: Response, user_id: uuid.UUID, login_id: uuid.UUID, refresh_token: str
 ) -> None:
     settings = get_settings()
     for name, value, max_age in (
         (
             ACCESS_COOKIE,
-            create_access_token(user_id),
+            create_access_token(user_id, login_id),
             settings.access_token_minutes * 60,
         ),
         (REFRESH_COOKIE, refresh_token, settings.refresh_token_days * 24 * 60 * 60),
@@ -153,9 +154,10 @@ async def login(
     # Not reset: the owner logging in must not hand a guesser a fresh set of attempts.
     await rate_limit.forgive(rate_limit.LOGIN_ACCOUNT_TOTAL, identifier)
 
-    refresh_token = await refresh_tokens.issue(session, user.id, user_agent)
+    login_id = uuid.uuid4()
+    refresh_token = await refresh_tokens.issue(session, user.id, user_agent, login_id)
     await session.commit()
-    _set_login_cookies(response, user.id, refresh_token)
+    _set_login_cookies(response, user.id, login_id, refresh_token)
     return UserPrivate.model_validate(user)
 
 
@@ -169,13 +171,17 @@ async def refresh(
     if not token:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please log in.")
     try:
-        user, new_token = await refresh_tokens.rotate(session, token, user_agent)
-    except refresh_tokens.InvalidRefreshToken:
+        user, new_token, login_id = await refresh_tokens.rotate(
+            session, token, user_agent
+        )
+    except refresh_tokens.InvalidRefreshToken as exc:
+        if exc.cancelled_login:
+            await hang_up(exc.cancelled_login)
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Please log in.") from None
     except refresh_tokens.AlreadyRefreshed:
         # The client should simply retry its original request.
         raise HTTPException(status.HTTP_409_CONFLICT, "Already refreshed.") from None
-    _set_login_cookies(response, user.id, new_token)
+    _set_login_cookies(response, user.id, login_id, new_token)
     return UserPrivate.model_validate(user)
 
 
@@ -187,7 +193,9 @@ async def logout(
 ) -> None:
     """Log out this device. Always succeeds, even if already logged out."""
     if token:
-        await refresh_tokens.cancel_login(session, token)
+        login_id = await refresh_tokens.cancel_login(session, token)
+        if login_id:
+            await hang_up(login_id)
     for name in (ACCESS_COOKIE, REFRESH_COOKIE):
         response.delete_cookie(
             name,

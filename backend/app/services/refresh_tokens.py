@@ -13,7 +13,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
+from app.core.config import get_settings
 from app.models import RefreshToken, User
 
 # Two browser tabs can renew at the same moment. That isn't theft, so a token that
@@ -22,7 +22,9 @@ REUSE_GRACE = timedelta(seconds=10)
 
 
 class InvalidRefreshToken(Exception):
-    pass
+    def __init__(self, cancelled_login: uuid.UUID | None = None) -> None:
+        # Set when a stolen token has just caused this login to be cancelled.
+        self.cancelled_login = cancelled_login
 
 
 class AlreadyRefreshed(Exception):
@@ -38,7 +40,7 @@ async def issue(
     session: AsyncSession,
     user_id: uuid.UUID,
     user_agent: str | None,
-    family_id: uuid.UUID | None = None,
+    family_id: uuid.UUID,
 ) -> str:
     """Add a new token to the session. The caller commits."""
     now = datetime.now(UTC)
@@ -52,7 +54,7 @@ async def issue(
     session.add(
         RefreshToken(
             user_id=user_id,
-            family_id=family_id or uuid.uuid4(),
+            family_id=family_id,
             token_hash=_hash(token),
             user_agent=user_agent[:255] if user_agent else None,
             expires_at=now + timedelta(days=get_settings().refresh_token_days),
@@ -74,8 +76,8 @@ async def _lock_owner(session: AsyncSession, token_hash: str) -> User | None:
 
 async def rotate(
     session: AsyncSession, token: str, user_agent: str | None
-) -> tuple[User, str]:
-    """Swap a token for a new one and commit."""
+) -> tuple[User, str, uuid.UUID]:
+    """Swap a token for a new one and commit. Also returns the login's family id."""
     token_hash = _hash(token)
     user = await _lock_owner(session, token_hash)
     if user is None:
@@ -100,19 +102,32 @@ async def rotate(
             update(RefreshToken).where(*active).values(revoked_at=now)
         )
         await session.commit()
-        raise InvalidRefreshToken
+        raise InvalidRefreshToken(cancelled_login=current.family_id)
 
     current.revoked_at = now
     new_token = await issue(session, user.id, user_agent, current.family_id)
     await session.commit()
-    return user, new_token
+    return user, new_token, current.family_id
 
 
-async def cancel_login(session: AsyncSession, token: str) -> None:
-    """Cancel every token from the same login as this one, and commit."""
+async def is_active(session: AsyncSession, family_id: uuid.UUID) -> bool:
+    """Whether this login still exists: not logged out, cancelled or deleted."""
+    found = await session.scalar(
+        select(RefreshToken.id)
+        .where(RefreshToken.family_id == family_id, RefreshToken.revoked_at.is_(None))
+        .limit(1)
+    )
+    return found is not None
+
+
+async def cancel_login(session: AsyncSession, token: str) -> uuid.UUID | None:
+    """Cancel every token from the same login as this one, and commit.
+
+    Returns the login's family id, or None if the token is unknown.
+    """
     token_hash = _hash(token)
     if await _lock_owner(session, token_hash) is None:
-        return
+        return None
     family_id = await session.scalar(
         select(RefreshToken.family_id).where(RefreshToken.token_hash == token_hash)
     )
@@ -122,3 +137,4 @@ async def cancel_login(session: AsyncSession, token: str) -> None:
         .values(revoked_at=datetime.now(UTC))
     )
     await session.commit()
+    return family_id

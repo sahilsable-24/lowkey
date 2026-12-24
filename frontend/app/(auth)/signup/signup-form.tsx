@@ -3,19 +3,19 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent, type FocusEvent, type FormEvent } from "react";
-import { PasswordChecklist } from "@/components/password-checklist";
-import { RecoveryKey } from "@/components/recovery-key";
+import { PasswordChecklist } from "@/components/auth/password-checklist";
+import { RecoveryKey } from "@/components/auth/recovery-key";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
-import { api, tryAgain } from "@/lib/api";
-import { saveDeviceKeys } from "@/lib/device-keys";
-import { createKeys, newRecoveryKey, type MyKeys } from "@/lib/keys";
+import { api, tryAgain } from "@/lib/api/client";
+import { saveDeviceKeys } from "@/lib/crypto/device-keys";
+import { createKeys, newRecoveryKey, type MyKeys } from "@/lib/crypto/keys";
 import { passwordProblem } from "@/lib/password";
 import {
   derivePasswordSecrets,
   kdfRounds,
   newSalt,
-} from "@/lib/password-secrets";
+} from "@/lib/crypto/password-secrets";
 
 const fields = ["username", "email", "password"] as const;
 type FieldName = (typeof fields)[number];

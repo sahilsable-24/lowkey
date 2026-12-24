@@ -1,7 +1,7 @@
 // Locks and unlocks chat keys and messages. Everything here runs in the browser; the
 // server only sees the results.
 
-import type { components } from "./api-types";
+import type { components } from "../api/types";
 import { fromText, toBytes, toText } from "./encoding";
 import type { MyKeys } from "./keys";
 import { labelled } from "./password-secrets";

@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Logo } from "@/components/logo";
+import { Logo } from "@/components/brand/logo";
 import { Welcome } from "./welcome";
 
 export const metadata: Metadata = { title: "Chats | LowKey" };

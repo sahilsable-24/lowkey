@@ -3,8 +3,8 @@
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { api, tryAgain } from "@/lib/api";
-import { clearDeviceKeys, loadDeviceKeys } from "@/lib/device-keys";
+import { api, tryAgain } from "@/lib/api/client";
+import { clearDeviceKeys, loadDeviceKeys } from "@/lib/crypto/device-keys";
 
 export function Welcome() {
   const router = useRouter();

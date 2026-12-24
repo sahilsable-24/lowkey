@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from fastapi import HTTPException, Request, status
 from redis.exceptions import RedisError
 
-from app.redis import redis_client
+from app.core.redis import redis_client
 
 logger = logging.getLogger("lowkey")
 
