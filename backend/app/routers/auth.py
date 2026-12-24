@@ -95,9 +95,11 @@ async def login(
 ) -> UserPrivate:
     identifier = data.identifier.lower()
     address = rate_limit.client_address(request)
-    # Per account *and* address, so a stranger's guesses can't lock the owner out.
+    # Per account *and* address first, so a few guesses by a stranger don't affect the
+    # owner. Attempts refused here don't count towards the limits below.
     await rate_limit.hit(rate_limit.LOGIN_ACCOUNT, identifier, address)
     await rate_limit.hit(rate_limit.LOGIN_ADDRESS, address)
+    await rate_limit.hit(rate_limit.LOGIN_ACCOUNT_TOTAL, identifier)
 
     # Usernames can't contain "@", so this is unambiguous.
     column = User.email if "@" in identifier else func.lower(User.username)
@@ -115,6 +117,8 @@ async def login(
     # Only wrong passwords count towards the limits.
     await rate_limit.reset(rate_limit.LOGIN_ACCOUNT, identifier, address)
     await rate_limit.forgive(rate_limit.LOGIN_ADDRESS, address)
+    # Not reset: the owner logging in must not hand a guesser a fresh set of attempts.
+    await rate_limit.forgive(rate_limit.LOGIN_ACCOUNT_TOTAL, identifier)
 
     refresh_token = await refresh_tokens.issue(session, user.id, user_agent)
     await session.commit()

@@ -66,6 +66,41 @@ async def test_strangers_guesses_do_not_lock_out_the_owner(client):
     assert (await log_in(client)).status_code == 200
 
 
+async def guess_from(address, password="wrong"):
+    async with visitor(address) as stranger:
+        return (await log_in(stranger, password)).status_code
+
+
+async def test_changing_address_does_not_give_unlimited_guesses(client, monkeypatch):
+    # The real limit is 50; a small one keeps the test quick.
+    small = rate_limit.Limit("login-account-total", 8, 60 * 60)
+    monkeypatch.setattr(rate_limit, "LOGIN_ACCOUNT_TOTAL", small)
+    await register(client)
+
+    codes = [await guess_from(f"203.0.113.{i}") for i in range(4)]
+    # The owner logging in neither counts nor gives the guesser a fresh start.
+    assert (await log_in(client)).status_code == 200
+    codes += [await guess_from(f"203.0.113.{i}") for i in range(4, 10)]
+
+    assert codes == [401] * 8 + [429] * 2
+    # Other accounts are unaffected.
+    await register(client, "asha")
+    assert (await log_in(client, identifier="asha")).status_code == 200
+
+
+async def test_one_blocked_connection_cannot_use_up_the_account_limit(
+    client, monkeypatch
+):
+    small = rate_limit.Limit("login-account-total", 8, 60 * 60)
+    monkeypatch.setattr(rate_limit, "LOGIN_ACCOUNT_TOTAL", small)
+    await register(client)
+
+    codes = [await guess_from("203.0.113.9") for _ in range(12)]
+
+    assert codes == [401] * 5 + [429] * 7
+    assert (await log_in(client)).status_code == 200
+
+
 async def test_block_ends_when_the_window_passes(client):
     await register(client)
     for _ in range(6):
