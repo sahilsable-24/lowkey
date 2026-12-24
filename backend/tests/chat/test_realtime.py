@@ -8,7 +8,7 @@ from socketio.exceptions import ConnectionError
 from sqlalchemy import delete
 
 from app.models import User
-from app.services import refresh_tokens
+from app.services import realtime, refresh_tokens
 from app.services.realtime import sio
 from app.services.security import read_access_token
 from tests.helpers import log_in, make_token, register
@@ -180,3 +180,47 @@ async def test_logging_out_while_connecting_leaves_nothing_open(
 
     assert response.status_code == 204
     assert await hung_up(await opening)
+
+
+async def test_a_failed_connection_does_not_block_logging_out(
+    client, connect, monkeypatch
+):
+    (phone, cookies), _ = await two_devices(client, connect)
+
+    async def broken(*args):
+        raise RuntimeError("database is down")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(refresh_tokens, "is_active", broken)
+        with pytest.raises(ConnectionError):
+            await connect(cookies["access_token"])
+
+    async with asyncio.timeout(3):
+        response = await post(client, "/auth/logout", cookies)
+    assert response.status_code == 204
+    assert await hung_up(phone)
+
+
+async def test_a_stuck_connection_does_not_block_logging_out(
+    client, connect, monkeypatch
+):
+    (phone, cookies), _ = await two_devices(client, connect)
+    checking, release = asyncio.Event(), asyncio.Event()
+
+    async def stuck(*args):
+        checking.set()
+        await release.wait()
+        return True
+
+    monkeypatch.setattr(realtime, "SETUP_LIMIT", 0.2)
+    monkeypatch.setattr(refresh_tokens, "is_active", stuck)
+    opening = asyncio.create_task(connect(cookies["access_token"]))
+    await checking.wait()
+    async with asyncio.timeout(3):
+        await post(client, "/auth/logout", cookies)
+    assert await hung_up(phone)
+
+    # Even when the check finishes late, that connection must not come alive.
+    release.set()
+    with pytest.raises(ConnectionError):
+        await opening

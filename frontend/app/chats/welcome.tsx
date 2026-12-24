@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api, tryAgain } from "@/lib/api/client";
+import { openLiveConnection } from "@/lib/api/live";
 import { clearDeviceKeys, loadDeviceKeys } from "@/lib/crypto/device-keys";
 
 export function Welcome() {
@@ -35,6 +36,17 @@ export function Welcome() {
       ignore = true;
     };
   }, [router]);
+
+  const ready = name !== undefined;
+  useEffect(() => {
+    if (!ready) return;
+    // Also runs when this login is ended from another tab.
+    const live = openLiveConnection(async () => {
+      await clearDeviceKeys().catch(() => {});
+      router.replace("/login");
+    });
+    return live.close;
+  }, [ready, router]);
 
   async function logOut() {
     setError(undefined);

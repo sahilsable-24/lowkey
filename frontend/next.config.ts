@@ -15,7 +15,11 @@ const nextConfig: NextConfig = {
     },
   },
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${backendUrl}/:path*` }];
+    return [
+      // The live connection. The backend only answers with the slash at the end.
+      { source: "/api/socket.io", destination: `${backendUrl}/socket.io/` },
+      { source: "/api/:path*", destination: `${backendUrl}/:path*` },
+    ];
   },
 };
 

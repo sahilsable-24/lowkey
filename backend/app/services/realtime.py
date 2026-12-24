@@ -1,6 +1,7 @@
 """The live connection: how messages reach people without them asking."""
 
 import asyncio
+import logging
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -14,9 +15,14 @@ from app.core.db import SessionLocal
 from app.services import refresh_tokens
 from app.services.security import ACCESS_COOKIE, AccessToken, read_access_token
 
+logger = logging.getLogger("lowkey")
+
 # By default it refuses other websites, so they can't connect using someone's login.
 sio = socketio.AsyncServer(async_mode="asgi")
 realtime_app = socketio.ASGIApp(sio, socketio_path="socket.io")
+
+# Seconds to wait for a connection that is still being set up.
+SETUP_LIMIT = 5
 
 # Connection id -> the timer that ends it when its access token expires.
 _timers: dict[str, asyncio.Task] = {}
@@ -43,11 +49,25 @@ async def send_to_users(
 async def hang_up(login_id: uuid.UUID) -> None:
     """End every live connection from one login. Call after the login is cancelled."""
     # Only finds connections on this server; revisit when there is more than one.
-    for sid, _ in list(sio.manager.get_participants("/", login_room(login_id))):
+    sids = [s for s, _ in sio.manager.get_participants("/", login_room(login_id))]
+    # Together, so one that is stuck or fails doesn't keep the others open.
+    results = await asyncio.gather(*map(_end, sids), return_exceptions=True)
+    for error in results:
+        if isinstance(error, Exception):
+            logger.error("could not end a live connection", exc_info=error)
+
+
+async def _end(sid: str) -> None:
+    try:
         # The library ignores hanging up on a connection that is still being set up.
-        while sio.manager.is_pre_connected(sid, "/"):
-            await asyncio.sleep(0.01)
-        await sio.disconnect(sid)
+        async with asyncio.timeout(SETUP_LIMIT):
+            while sio.manager.is_pre_connected(sid, "/"):
+                await asyncio.sleep(0.01)
+    except TimeoutError:
+        # Forget it, so that `connect` fails if it ever finishes.
+        await sio.manager.disconnect(sid, "/", ignore_queue=True)
+        return
+    await sio.disconnect(sid)
 
 
 def _access_token(environ: dict) -> AccessToken | None:
@@ -70,6 +90,17 @@ async def connect(sid: str, environ: dict, auth: object = None) -> None:
     access = _access_token(environ)
     if access is None:
         raise ConnectionRefusedError("Please log in.")
+    try:
+        await _set_up(sid, access)
+    except ConnectionRefusedError:
+        raise
+    except Exception:
+        # The library only clears away connections that are refused with its own error.
+        logger.exception("setting up a live connection failed")
+        raise ConnectionRefusedError("Something went wrong.") from None
+
+
+async def _set_up(sid: str, access: AccessToken) -> None:
     # Join before checking. A logout at this moment is then noticed either by the check
     # or by `hang_up`, never missed by both.
     await sio.enter_room(sid, login_room(access.login_id))

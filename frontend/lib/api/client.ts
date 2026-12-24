@@ -30,6 +30,14 @@ async function renew(): Promise<boolean> {
   throw new Error(`Renewing the login failed with ${response.status}`);
 }
 
+/** Calls made at the same time share one renewal. */
+export function renewLogin(): Promise<boolean> {
+  renewal ??= renew().finally(() => {
+    renewal = undefined;
+  });
+  return renewal;
+}
+
 /** Sends a request and, if the login has expired, renews it and tries once more. */
 async function fetchWithRenewal(request: Request): Promise<Response> {
   const retry = request.clone();
@@ -37,11 +45,7 @@ async function fetchWithRenewal(request: Request): Promise<Response> {
   if (response.status !== 401 || noRenewal.test(new URL(request.url).pathname)) {
     return response;
   }
-  // Requests that expire together share one renewal.
-  renewal ??= renew().finally(() => {
-    renewal = undefined;
-  });
-  return (await renewal) ? fetch(retry) : response;
+  return (await renewLogin()) ? fetch(retry) : response;
 }
 
 /** Calls the backend. Paths, inputs and replies are checked against its own API spec. */
