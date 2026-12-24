@@ -2,6 +2,7 @@ from fastapi import FastAPI
 import logging
 from contextlib import asynccontextmanager
 from app.config import get_settings
+from app.redis import redis_client
 from app.routers import auth, users
 
 logger = logging.getLogger("lowkey")
@@ -12,7 +13,8 @@ async def lifespan(app: FastAPI):
     logging.basicConfig(level=settings.log_level)
     logger.info("api starting, env=%s", settings.env)
     yield
-    logger.info("api shutting down")   
+    await redis_client.aclose()
+    logger.info("api shutting down")
 
 app = FastAPI(title="Lowkey API", lifespan=lifespan)
 app.include_router(auth.router)

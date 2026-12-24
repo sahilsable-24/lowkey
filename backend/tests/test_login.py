@@ -40,10 +40,12 @@ async def test_login_with_username_or_email_in_any_case(client, account, identif
 async def test_login_cookie_is_protected_and_holds_a_valid_token(client, account):
     response = await log_in(client)
 
-    cookie = response.headers["set-cookie"].lower()
-    assert "httponly" in cookie
-    assert "samesite=lax" in cookie
-    assert "max-age=900" in cookie
+    cookies = [c.lower() for c in response.headers.get_list("set-cookie")]
+    assert [c.split("=")[0] for c in cookies] == ["access_token", "refresh_token"]
+    for cookie, max_age in zip(cookies, (15 * 60, 30 * 24 * 60 * 60)):
+        assert "httponly" in cookie
+        assert "samesite=lax" in cookie
+        assert f"max-age={max_age};" in cookie
 
     claims = jwt.decode(
         response.cookies["access_token"],
@@ -63,7 +65,9 @@ async def test_cookie_is_https_only_in_production(
 
     response = await log_in(client)
 
-    assert ("; secure" in response.headers["set-cookie"].lower()) is secure
+    cookies = response.headers.get_list("set-cookie")
+    assert len(cookies) == 2
+    assert all(("; secure" in c.lower()) is secure for c in cookies)
 
 
 async def test_wrong_password_and_unknown_user_look_identical(client, account):

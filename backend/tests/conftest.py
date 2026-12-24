@@ -1,4 +1,7 @@
-"""Tests run against a separate `lowkey_test` database, never the development one."""
+"""Tests use their own Postgres and Redis databases, never the development ones.
+
+With `pytest -n 4` each parallel worker gets its own pair.
+"""
 
 import asyncio
 import os
@@ -14,21 +17,32 @@ from sqlalchemy.engine import make_url
 
 from app.config import get_settings
 
-TEST_DB = "lowkey_test"
+_worker = os.environ.get("PYTEST_XDIST_WORKER", "")  # "gw0", "gw1", ... or empty
+_number = int(_worker.removeprefix("gw")) + 1 if _worker else 0
+assert _number <= 8, "use at most 8 parallel workers (Redis has 16 databases)"
+TEST_DB = f"lowkey_test_{_worker}" if _worker else "lowkey_test"
+TEST_REDIS_DB = 15 - _number
 BACKEND = Path(__file__).resolve().parent.parent
 
 # Must happen before anything imports app.db, which creates the engine on import.
 _dev_url = make_url(str(get_settings().database_url))
 _test_url = _dev_url.set(database=TEST_DB)
 os.environ["DATABASE_URL"] = _test_url.render_as_string(hide_password=False)
+os.environ["REDIS_URL"] = (
+    make_url(str(get_settings().redis_url))
+    .set(database=str(TEST_REDIS_DB))
+    .render_as_string(hide_password=False)
+)
 os.environ["ENV"] = "test"
 os.environ["JWT_SECRET"] = "test-only-secret-that-is-long-enough"
 get_settings.cache_clear()
 
 from app.db import SessionLocal, engine  # noqa: E402
 from app.main import app  # noqa: E402
+from app.redis import redis_client  # noqa: E402
 
 assert engine.url.database == TEST_DB, "refusing to run tests outside the test database"
+assert redis_client.connection_pool.connection_kwargs["db"] == TEST_REDIS_DB
 
 
 async def _create_test_database() -> None:
@@ -58,6 +72,7 @@ async def connections(database):
     # Tests share one connection pool; reconnecting for every test is slow.
     yield
     await engine.dispose()
+    await redis_client.aclose()
 
 
 @pytest.fixture
@@ -65,6 +80,7 @@ async def session(connections):
     async with SessionLocal() as s:
         await s.execute(text("truncate users cascade"))
         await s.commit()
+        await redis_client.flushdb()
         yield s
 
 

@@ -9,6 +9,7 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from app.config import get_settings
 
 ACCESS_COOKIE = "access_token"
+REFRESH_COOKIE = "refresh_token"
 JWT_ALGORITHM = "HS256"
 
 _hasher = PasswordHasher()
