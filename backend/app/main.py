@@ -2,6 +2,7 @@ from fastapi import FastAPI
 import logging
 from contextlib import asynccontextmanager
 from app.config import get_settings
+from app.routers import auth, users
 
 logger = logging.getLogger("lowkey")
 
@@ -14,6 +15,8 @@ async def lifespan(app: FastAPI):
     logger.info("api shutting down")   
 
 app = FastAPI(title="Lowkey API", lifespan=lifespan)
+app.include_router(auth.router)
+app.include_router(users.router)
 
 @app.get("/health")
 async def health() -> dict[str,str]:
