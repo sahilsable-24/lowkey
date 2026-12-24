@@ -7,6 +7,7 @@ from sqlalchemy import delete
 
 from app.config import get_settings
 from app.models import User
+from tests.helpers import KEYS, SALT, login_code
 
 PASSWORD = "Correct-horse-7"
 
@@ -18,7 +19,10 @@ async def register(client, username):
             "username": username,
             "email": f"{username}@example.com",
             "display_name": username,
-            "password": PASSWORD,
+            "login_code": login_code(PASSWORD),
+            "password_salt": SALT,
+            "kdf_rounds": 600_000,
+            "keys": KEYS,
         },
     )
     assert response.status_code == 201
@@ -27,7 +31,7 @@ async def register(client, username):
 
 async def log_in(client, username):
     response = await client.post(
-        "/auth/login", json={"identifier": username, "password": PASSWORD}
+        "/auth/login", json={"identifier": username, "login_code": login_code(PASSWORD)}
     )
     assert response.status_code == 200
 

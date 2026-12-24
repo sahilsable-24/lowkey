@@ -4,6 +4,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.models import RefreshToken
+from tests.helpers import KEYS, SALT, login_code
 
 PASSWORD = "Correct-horse-7"
 
@@ -16,7 +17,10 @@ async def account(client):
             "username": "sahil",
             "email": "sahil@example.com",
             "display_name": "Sahil",
-            "password": PASSWORD,
+            "login_code": login_code(PASSWORD),
+            "password_salt": SALT,
+            "kdf_rounds": 600_000,
+            "keys": KEYS,
         },
     )
     assert response.status_code == 201
@@ -24,7 +28,7 @@ async def account(client):
 
 async def log_in(client):
     response = await client.post(
-        "/auth/login", json={"identifier": "sahil", "password": PASSWORD}
+        "/auth/login", json={"identifier": "sahil", "login_code": login_code(PASSWORD)}
     )
     assert response.status_code == 200
     return response.cookies["refresh_token"]

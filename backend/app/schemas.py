@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime
 from typing import Annotated
@@ -10,11 +11,8 @@ from pydantic import (
     Field,
     SecretStr,
     StringConstraints,
-    field_validator,
 )
 from pydantic_core import PydanticCustomError
-
-from app import passwords
 
 Username = Annotated[
     str,
@@ -35,34 +33,75 @@ DisplayName = Annotated[
 Email = Annotated[EmailStr, AfterValidator(str.lower)]
 
 
+def _check_login_code(value: SecretStr) -> SecretStr:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", value.get_secret_value()):
+        raise PydanticCustomError("login_code", "Invalid login code.")
+    return value
+
+
+# Made from the password in the browser. The password itself is never sent to us, and the
+# strict format refuses one that is sent by mistake.
+LoginCode = Annotated[SecretStr, AfterValidator(_check_login_code)]
+PasswordSalt = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{22}$")]
+Identifier = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=255,
+        pattern=r"^[^\x00-\x1f\x7f]+$",
+    ),
+    Field(description="Username or email"),
+]
+
+
+# An uncompressed P-256 public key: 65 bytes, starting with 4.
+PublicKey = Annotated[str, StringConstraints(pattern=r"^B[A-Za-z0-9_-]{86}$")]
+LockedKeys = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{100,2000}$")]
+
+
+class NewKeys(BaseModel):
+    receive_public: PublicKey
+    sign_public: PublicKey
+    locked_by_password: LockedKeys
+    locked_by_recovery: LockedKeys
+
+
+class MyKeys(BaseModel):
+    """What the browser needs to unlock the user's private keys with their password."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    receive_public: str
+    sign_public: str
+    locked_by_password: str
+
+
 class RegisterRequest(BaseModel):
     username: Username
     email: Email
     display_name: DisplayName
-    password: SecretStr = Field(min_length=8, max_length=128)
-
-    @field_validator("password")
-    @classmethod
-    def strong_enough(cls, value: SecretStr) -> SecretStr:
-        if problem := passwords.problem(value.get_secret_value()):
-            # Passed as a value, so nothing in the message is treated as a template.
-            raise PydanticCustomError(
-                "weak_password", "{problem}", {"problem": problem}
-            )
-        return value
+    login_code: LoginCode
+    password_salt: PasswordSalt
+    # Fewer rounds would make stolen data easier to guess from; far more could freeze a phone.
+    kdf_rounds: int = Field(ge=600_000, le=10_000_000)
+    keys: NewKeys
 
 
 class LoginRequest(BaseModel):
-    identifier: Annotated[
-        str,
-        StringConstraints(
-            strip_whitespace=True,
-            min_length=1,
-            max_length=255,
-            pattern=r"^[^\x00-\x1f\x7f]+$",
-        ),
-    ] = Field(description="Username or email")
-    password: SecretStr = Field(min_length=1, max_length=128)
+    identifier: Identifier
+    login_code: LoginCode
+
+
+class LoginParametersRequest(BaseModel):
+    identifier: Identifier
+
+
+class LoginParameters(BaseModel):
+    """What the browser needs to turn a password into a login code."""
+
+    password_salt: str
+    kdf_rounds: int
 
 
 class UserPrivate(BaseModel):

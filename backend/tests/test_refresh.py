@@ -5,12 +5,16 @@ import pytest
 from sqlalchemy import func, select, update
 
 from app.models import RefreshToken
+from tests.helpers import KEYS, SALT, login_code
 
 ACCOUNT = {
     "username": "sahil",
     "email": "sahil@example.com",
     "display_name": "Sahil",
-    "password": "Correct-horse-7",
+    "login_code": login_code("Correct-horse-7"),
+    "password_salt": SALT,
+    "kdf_rounds": 600_000,
+    "keys": KEYS,
 }
 
 
@@ -25,7 +29,7 @@ async def log_in(client) -> str:
     """Log in and return the renewal token."""
     response = await client.post(
         "/auth/login",
-        json={"identifier": "sahil", "password": ACCOUNT["password"]},
+        json={"identifier": "sahil", "login_code": ACCOUNT["login_code"]},
     )
     assert response.status_code == 200
     client.cookies.clear()  # each test sends the exact token it means to

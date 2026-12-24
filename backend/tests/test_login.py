@@ -1,17 +1,22 @@
+import re
+
 import jwt
 import pytest
-from argon2 import PasswordHasher
 from sqlalchemy import update
 
 from app.config import get_settings
 from app.models import User
 from app.routers import auth
+from tests.helpers import KEYS, SALT, login_code
 
 ACCOUNT = {
     "username": "Sahil",
     "email": "sahil@example.com",
     "display_name": "Sahil S",
-    "password": "Correct-horse-7",
+    "login_code": login_code("Correct-horse-7"),
+    "password_salt": SALT,
+    "kdf_rounds": 600_000,
+    "keys": KEYS,
 }
 
 
@@ -22,9 +27,9 @@ async def account(client):
     return response.json()
 
 
-async def log_in(client, identifier="Sahil", password=ACCOUNT["password"]):
+async def log_in(client, identifier="Sahil", password="Correct-horse-7"):
     return await client.post(
-        "/auth/login", json={"identifier": identifier, "password": password}
+        "/auth/login", json={"identifier": identifier, "login_code": login_code(password)}
     )
 
 
@@ -100,17 +105,50 @@ async def test_damaged_stored_hash_is_a_normal_failure(client, session, account)
 
 
 @pytest.mark.parametrize(
-    ("identifier", "password"),
-    [("", "x"), ("bad\x00name", "x"), ("sahil", ""), ("sahil", "a" * 129)],
+    ("identifier", "code"),
+    [
+        ("", login_code("x")),
+        ("bad\x00name", login_code("x")),
+        ("sahil", ""),
+        ("sahil", "Correct-horse-7"),  # a real password is never accepted
+        ("sahil", login_code("x") + "a"),
+    ],
 )
-async def test_invalid_input_is_rejected(client, identifier, password):
-    assert (await log_in(client, identifier, password)).status_code == 422
+async def test_invalid_input_is_rejected(client, identifier, code):
+    response = await client.post(
+        "/auth/login", json={"identifier": identifier, "login_code": code}
+    )
+    assert response.status_code == 422
 
 
-async def test_accounts_older_than_the_password_rules_can_still_log_in(
-    client, session, account
-):
-    old = PasswordHasher().hash("simple")
-    await session.execute(update(User).values(password_hash=old))
-    await session.commit()
-    assert (await log_in(client, password="simple")).status_code == 200
+async def parameters(client, identifier):
+    response = await client.post(
+        "/auth/login/parameters", json={"identifier": identifier}
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+async def test_login_parameters_are_the_ones_from_signup(client, account):
+    for identifier in ("sahil", "SAHIL", "sahil@example.com"):
+        assert await parameters(client, identifier) == {
+            "password_salt": SALT,
+            "kdf_rounds": 600_000,
+        }
+
+
+async def test_unknown_accounts_get_believable_parameters(client):
+    first = await parameters(client, "nobody")
+    assert first == await parameters(client, "NOBODY")
+    assert first["password_salt"] != (await parameters(client, "other"))["password_salt"]
+    assert re.fullmatch(r"[A-Za-z0-9_-]{22}", first["password_salt"])
+    assert first["kdf_rounds"] == 600_000
+
+
+async def test_login_parameters_are_limited(client):
+    for _ in range(60):
+        await parameters(client, "nobody")
+    response = await client.post(
+        "/auth/login/parameters", json={"identifier": "nobody"}
+    )
+    assert response.status_code == 429

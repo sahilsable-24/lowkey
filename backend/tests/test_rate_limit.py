@@ -12,6 +12,7 @@ from starlette.requests import Request
 from app import rate_limit
 from app.main import app
 from app.redis import redis_client
+from tests.helpers import KEYS, SALT, login_code
 
 PASSWORD = "Correct-horse-7"
 
@@ -30,14 +31,17 @@ async def register(client, username="sahil"):
             "username": username,
             "email": f"{username}@example.com",
             "display_name": username,
-            "password": PASSWORD,
+            "login_code": login_code(PASSWORD),
+            "password_salt": SALT,
+            "kdf_rounds": 600_000,
+            "keys": KEYS,
         },
     )
 
 
 async def log_in(client, password=PASSWORD, identifier="sahil"):
     response = await client.post(
-        "/auth/login", json={"identifier": identifier, "password": password}
+        "/auth/login", json={"identifier": identifier, "login_code": login_code(password)}
     )
     return response
 

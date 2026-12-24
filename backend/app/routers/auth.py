@@ -12,16 +12,24 @@ from fastapi import (
 )
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app import rate_limit, refresh_tokens
 from app.config import get_settings
 from app.db import SessionDep
-from app.models import User
-from app.schemas import LoginRequest, RegisterRequest, UserPrivate
+from app.models import User, UserKeys
+from app.schemas import (
+    LoginParameters,
+    LoginParametersRequest,
+    LoginRequest,
+    RegisterRequest,
+    UserPrivate,
+)
 from app.security import (
     ACCESS_COOKIE,
     REFRESH_COOKIE,
     create_access_token,
+    fake_salt,
     hash_password,
     verify_password,
 )
@@ -71,11 +79,16 @@ async def register(
         username=data.username,
         email=data.email,
         display_name=data.display_name,
-        password_hash=await hash_password(data.password.get_secret_value()),
+        password_hash=await hash_password(data.login_code.get_secret_value()),
+        password_salt=data.password_salt,
+        kdf_rounds=data.kdf_rounds,
     )
     session.add(user)
     try:
         # The database decides on duplicates, so simultaneous sign-ups can't both win.
+        await session.flush()
+        # Saved together with the account, so nobody ends up without keys.
+        session.add(UserKeys(user_id=user.id, **data.keys.model_dump()))
         await session.commit()
     except IntegrityError as exc:
         constraint = getattr(exc.orig.__cause__, "constraint_name", None)
@@ -83,6 +96,29 @@ async def register(
             raise
         raise HTTPException(status.HTTP_409_CONFLICT, _TAKEN[constraint]) from None
     return UserPrivate.model_validate(user)
+
+
+async def _find_user(session: AsyncSession, identifier: str) -> User | None:
+    # Usernames can't contain "@", so this is unambiguous.
+    column = User.email if "@" in identifier else func.lower(User.username)
+    return await session.scalar(select(User).where(column == identifier))
+
+
+@router.post("/login/parameters")
+async def login_parameters(
+    data: LoginParametersRequest, request: Request, session: SessionDep
+) -> LoginParameters:
+    """Asked before logging in. Unknown accounts get a believable answer too."""
+    await rate_limit.hit(
+        rate_limit.LOGIN_PARAMETERS_ADDRESS, rate_limit.client_address(request)
+    )
+    identifier = data.identifier.lower()
+    made_up = fake_salt(identifier)
+    user = await _find_user(session, identifier)
+    return LoginParameters(
+        password_salt=user.password_salt if user else made_up,
+        kdf_rounds=user.kdf_rounds if user else 600_000,
+    )
 
 
 @router.post("/login")
@@ -101,12 +137,9 @@ async def login(
     await rate_limit.hit(rate_limit.LOGIN_ADDRESS, address)
     await rate_limit.hit(rate_limit.LOGIN_ACCOUNT_TOTAL, identifier)
 
-    # Usernames can't contain "@", so this is unambiguous.
-    column = User.email if "@" in identifier else func.lower(User.username)
-    user = await session.scalar(select(User).where(column == identifier))
-
+    user = await _find_user(session, identifier)
     password_ok = await verify_password(
-        data.password.get_secret_value(), user.password_hash if user else None
+        data.login_code.get_secret_value(), user.password_hash if user else None
     )
     if user is None or not password_ok:
         # Same answer for both cases, so this can't reveal who has an account.

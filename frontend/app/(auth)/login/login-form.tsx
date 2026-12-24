@@ -6,10 +6,13 @@ import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { api, tryAgain } from "@/lib/api";
+import { saveDeviceKeys } from "@/lib/device-keys";
+import { unlockKeys } from "@/lib/keys";
+import { derivePasswordSecrets } from "@/lib/password-secrets";
 
 type Errors = { identifier?: string; password?: string; form?: string };
 
-export function LoginForm() {
+export function LoginForm({ notice }: { notice?: string }) {
   const router = useRouter();
   const form = useRef<HTMLFormElement>(null);
   const [errors, setErrors] = useState<Errors>({});
@@ -20,6 +23,16 @@ export function LoginForm() {
     setErrors(next);
     const box = focus && form.current?.elements.namedItem(focus);
     if (box instanceof HTMLInputElement) box.focus();
+  }
+
+  function refuse(status: number) {
+    if (status === 401 || status === 422) {
+      return fail({ form: "Wrong username, email or password." }, "password");
+    }
+    fail({
+      form:
+        status === 429 ? "Too many attempts. Please try again later." : tryAgain,
+    });
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -42,19 +55,28 @@ export function LoginForm() {
     setErrors({});
     setPending(true);
     try {
-      const { response } = await api.POST("/auth/login", {
-        body: { identifier, password },
+      const parameters = await api.POST("/auth/login/parameters", {
+        body: { identifier },
       });
-      if (response.ok) return router.replace("/chats");
-      if (response.status === 401 || response.status === 422) {
-        return fail({ form: "Wrong username, email or password." }, "password");
-      }
-      fail({
-        form:
-          response.status === 429
-            ? "Too many attempts. Please try again later."
-            : tryAgain,
+      if (!parameters.data) return refuse(parameters.response.status);
+
+      const { loginCode, unlockKey } = await derivePasswordSecrets(
+        password,
+        parameters.data.password_salt,
+        parameters.data.kdf_rounds,
+      );
+      const login = await api.POST("/auth/login", {
+        body: { identifier, login_code: loginCode },
       });
+      if (!login.data) return refuse(login.response.status);
+
+      const keys = await api.GET("/me/keys");
+      if (!keys.data) return refuse(keys.response.status);
+      await saveDeviceKeys(
+        login.data.id,
+        await unlockKeys(keys.data, keys.data.locked_by_password, unlockKey),
+      );
+      router.replace("/chats");
     } catch {
       fail({ form: tryAgain });
     }
@@ -64,6 +86,7 @@ export function LoginForm() {
     // method="post" keeps the password out of the address bar if JavaScript hasn't loaded.
     <form ref={form} method="post" onSubmit={submit} noValidate>
       <h1 className="text-title">Welcome back</h1>
+      {notice && <p className="mt-3 text-muted">{notice}</p>}
       <div className="mt-8 flex flex-col gap-5">
         <Field
           name="identifier"

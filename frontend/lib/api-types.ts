@@ -21,6 +21,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/login/parameters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Login Parameters
+         * @description Asked before logging in. Unknown accounts get a believable answer too.
+         */
+        post: operations["login_parameters_auth_login_parameters_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/login": {
         parameters: {
             query?: never;
@@ -92,6 +112,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/me/keys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** My Keys */
+        get: operations["my_keys_me_keys_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -118,6 +155,24 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * LoginParameters
+         * @description What the browser needs to turn a password into a login code.
+         */
+        LoginParameters: {
+            /** Password Salt */
+            password_salt: string;
+            /** Kdf Rounds */
+            kdf_rounds: number;
+        };
+        /** LoginParametersRequest */
+        LoginParametersRequest: {
+            /**
+             * Identifier
+             * @description Username or email
+             */
+            identifier: string;
+        };
         /** LoginRequest */
         LoginRequest: {
             /**
@@ -126,10 +181,33 @@ export interface components {
              */
             identifier: string;
             /**
-             * Password
+             * Login Code
              * Format: password
              */
-            password: string;
+            login_code: string;
+        };
+        /**
+         * MyKeys
+         * @description What the browser needs to unlock the user's private keys with their password.
+         */
+        MyKeys: {
+            /** Receive Public */
+            receive_public: string;
+            /** Sign Public */
+            sign_public: string;
+            /** Locked By Password */
+            locked_by_password: string;
+        };
+        /** NewKeys */
+        NewKeys: {
+            /** Receive Public */
+            receive_public: string;
+            /** Sign Public */
+            sign_public: string;
+            /** Locked By Password */
+            locked_by_password: string;
+            /** Locked By Recovery */
+            locked_by_recovery: string;
         };
         /** RegisterRequest */
         RegisterRequest: {
@@ -143,10 +221,15 @@ export interface components {
             /** Display Name */
             display_name: string;
             /**
-             * Password
+             * Login Code
              * Format: password
              */
-            password: string;
+            login_code: string;
+            /** Password Salt */
+            password_salt: string;
+            /** Kdf Rounds */
+            kdf_rounds: number;
+            keys: components["schemas"]["NewKeys"];
         };
         /**
          * UserPrivate
@@ -214,6 +297,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserPrivate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    login_parameters_auth_login_parameters_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LoginParametersRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginParameters"];
                 };
             };
             /** @description Validation Error */
@@ -342,6 +458,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["UserPrivate"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    my_keys_me_keys_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: {
+                access_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyKeys"];
                 };
             };
             /** @description Validation Error */

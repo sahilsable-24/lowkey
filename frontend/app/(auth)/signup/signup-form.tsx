@@ -4,10 +4,18 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState, type ChangeEvent, type FocusEvent, type FormEvent } from "react";
 import { PasswordChecklist } from "@/components/password-checklist";
-import { Button, ButtonLink } from "@/components/ui/button";
+import { RecoveryKey } from "@/components/recovery-key";
+import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { api, tryAgain } from "@/lib/api";
+import { saveDeviceKeys } from "@/lib/device-keys";
+import { createKeys, newRecoveryKey, type MyKeys } from "@/lib/keys";
 import { passwordProblem } from "@/lib/password";
+import {
+  derivePasswordSecrets,
+  kdfRounds,
+  newSalt,
+} from "@/lib/password-secrets";
 
 const fields = ["username", "email", "password"] as const;
 type FieldName = (typeof fields)[number];
@@ -19,17 +27,16 @@ const help = {
   email: "Enter a valid email address.",
 };
 
-function isField(name: unknown): name is FieldName {
-  return fields.includes(name as FieldName);
-}
-
 function clean(name: FieldName, value: string): string {
   if (name === "password") return value;
   // The hint shows "@yourname", so accept it typed that way too.
   return name === "username" ? value.trim().replace(/^@/, "") : value.trim();
 }
 
-/** Quick checks before sending. The backend has the final say. */
+/**
+ * Checks before sending. The backend has the final say on the username and email, but it
+ * never sees the password, so this is the only place the password rules are applied.
+ */
 const problem: Record<FieldName, (value: string) => string | undefined> = {
   username: (v) => (/^[A-Za-z0-9_]{3,32}$/.test(v) ? undefined : help.username),
   email: (v) => (/^\S+@\S+\.\S+$/.test(v) ? undefined : help.email),
@@ -45,13 +52,25 @@ function explain(status: number, error: unknown): Errors {
   if (status === 429 && typeof detail === "string") return { form: detail };
   if (status === 422 && Array.isArray(detail)) {
     const errors: Errors = {};
-    for (const { loc, msg } of detail as { loc: unknown[]; msg: string }[]) {
+    for (const { loc } of detail as { loc: unknown[] }[]) {
       const name = loc.at(-1);
-      if (isField(name)) errors[name] = name === "password" ? msg : help[name];
+      if (name === "username" || name === "email") errors[name] = help[name];
     }
     if (Object.keys(errors).length > 0) return errors;
   }
   return { form: tryAgain };
+}
+
+async function logIn(
+  user: { id: string; username: string },
+  login_code: string,
+  keys: MyKeys,
+) {
+  await saveDeviceKeys(user.id, keys);
+  const { data } = await api.POST("/auth/login", {
+    body: { identifier: user.username, login_code },
+  });
+  return data !== undefined;
 }
 
 export function SignupForm() {
@@ -60,8 +79,8 @@ export function SignupForm() {
   const [errors, setErrors] = useState<Errors>({});
   const [pending, setPending] = useState(false);
   const [password, setPassword] = useState("");
-  // Set only when the account was made but logging in afterwards failed.
-  const [created, setCreated] = useState(false);
+  // Set once the account exists.
+  const [created, setCreated] = useState<{ recoveryKey: string; next: string }>();
 
   function fail(next: Errors) {
     setPending(false);
@@ -92,21 +111,34 @@ export function SignupForm() {
     setErrors({});
     setPending(true);
     try {
+      const password_salt = newSalt();
+      const { loginCode, unlockKey } = await derivePasswordSecrets(
+        values.password,
+        password_salt,
+        kdfRounds,
+      );
+      const recoveryKey = newRecoveryKey();
+      const keys = await createKeys(unlockKey, recoveryKey);
       const signup = await api.POST("/auth/register", {
-        body: { ...values, display_name: values.username },
+        body: {
+          username: values.username,
+          email: values.email,
+          display_name: values.username,
+          login_code: loginCode,
+          password_salt,
+          kdf_rounds: kdfRounds,
+          keys: keys.forServer,
+        },
       });
-      if (!signup.response.ok) {
+      if (!signup.data) {
         return fail(explain(signup.response.status, signup.error));
       }
-      // The account exists from here on, so a failed login must not look like a failed sign-up.
-      const loggedIn = await api
-        .POST("/auth/login", {
-          body: { identifier: values.username, password: values.password },
-        })
-        .then((login) => login.response.ok)
-        .catch(() => false);
-      if (loggedIn) router.replace("/chats");
-      else setCreated(true);
+      // The account exists from here on, so nothing below may look like a failed sign-up,
+      // and the recovery key must be shown whatever happens.
+      const loggedIn = await logIn(signup.data, loginCode, keys.mine).catch(
+        () => false,
+      );
+      setCreated({ recoveryKey, next: loggedIn ? "/chats" : "/login" });
     } catch {
       fail({ form: tryAgain });
     }
@@ -114,13 +146,10 @@ export function SignupForm() {
 
   if (created) {
     return (
-      <div role="status">
-        <h1 className="text-title">Your account is ready</h1>
-        <p className="mt-3 text-muted">Log in to start using it.</p>
-        <ButtonLink href="/login" className="mt-8 w-full">
-          Log in
-        </ButtonLink>
-      </div>
+      <RecoveryKey
+        value={created.recoveryKey}
+        onSaved={() => router.replace(created.next)}
+      />
     );
   }
 

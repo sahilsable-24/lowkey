@@ -5,12 +5,16 @@ from argon2 import PasswordHasher
 from sqlalchemy import func, select
 
 from app.models import User
+from tests.helpers import KEYS, SALT, login_code
 
 VALID = {
     "username": "Sahil",
     "email": "sahil@example.com",
     "display_name": "Sahil S",
-    "password": "Correct-horse-7",
+    "login_code": login_code("Correct-horse-7"),
+    "password_salt": SALT,
+    "kdf_rounds": 600_000,
+    "keys": KEYS,
 }
 
 
@@ -18,7 +22,7 @@ async def count_users(session) -> int:
     return await session.scalar(select(func.count()).select_from(User))
 
 
-async def test_register_creates_user_without_exposing_password(client, session):
+async def test_register_creates_user_without_exposing_the_login_code(client, session):
     response = await client.post("/auth/register", json=VALID)
 
     assert response.status_code == 201
@@ -28,8 +32,8 @@ async def test_register_creates_user_without_exposing_password(client, session):
     assert response.json()["username"] == "Sahil"
 
     user = await session.scalar(select(User))
-    assert VALID["password"] not in user.password_hash
-    assert PasswordHasher().verify(user.password_hash, VALID["password"])
+    assert VALID["login_code"] not in user.password_hash
+    assert PasswordHasher().verify(user.password_hash, VALID["login_code"])
 
 
 @pytest.mark.parametrize(
@@ -70,8 +74,11 @@ async def test_simultaneous_signups_only_one_wins(client, session):
         ("email", "not-an-email"),
         ("display_name", "   "),
         ("display_name", "bad\x00name"),
-        ("password", "Short1!"),
-        ("password", "Aa1!" * 32 + "a"),
+        ("login_code", "Correct-horse-7"),  # a real password is never accepted
+        ("login_code", login_code("x") + "a"),
+        ("password_salt", "short"),
+        ("kdf_rounds", 599_999),
+        ("kdf_rounds", 10_000_001),
     ],
 )
 async def test_invalid_details_are_rejected(client, session, field, value):
@@ -80,34 +87,6 @@ async def test_invalid_details_are_rejected(client, session, field, value):
     assert response.status_code == 422
     assert response.json()["detail"][0]["loc"] == ["body", field]
     assert await count_users(session) == 0
-
-
-@pytest.mark.parametrize(
-    ("password", "message"),
-    [
-        ("lower-case-7", "Add a capital letter."),
-        ("UPPER-CASE-7", "Add a small letter."),
-        ("No-Numbers-Here", "Add a number."),
-        ("NoSpecials77", "Add a special character."),
-        ("Spaces do not count 7", "Add a special character."),
-        ("justletters", "Add a capital letter, a number, a special character."),
-        ("Password1!", "That password is too easy to guess."),
-        ("P@ssw0rd123!", "That password is too easy to guess."),
-    ],
-)
-async def test_weak_passwords_are_refused(client, session, password, message):
-    response = await client.post("/auth/register", json=VALID | {"password": password})
-
-    assert response.status_code == 422
-    assert response.json()["detail"][0]["loc"] == ["body", "password"]
-    assert response.json()["detail"][0]["msg"].startswith(message)
-    assert await count_users(session) == 0
-
-
-@pytest.mark.parametrize("password", ["Aa1!aaaa", "My password is 7 kittens!", "Привет-7a"])
-async def test_strong_passwords_are_accepted(client, password):
-    response = await client.post("/auth/register", json=VALID | {"password": password})
-    assert response.status_code == 201
 
 
 @pytest.mark.parametrize("field", list(VALID))

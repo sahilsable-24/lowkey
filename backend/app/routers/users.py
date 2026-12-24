@@ -1,7 +1,9 @@
 from fastapi import APIRouter
 
+from app.db import SessionDep
 from app.dependencies import CurrentUser
-from app.schemas import UserPrivate
+from app.models import UserKeys
+from app.schemas import MyKeys, UserPrivate
 
 router = APIRouter(tags=["users"])
 
@@ -9,3 +11,8 @@ router = APIRouter(tags=["users"])
 @router.get("/me")
 async def me(user: CurrentUser) -> UserPrivate:
     return UserPrivate.model_validate(user)
+
+
+@router.get("/me/keys")
+async def my_keys(user: CurrentUser, session: SessionDep) -> MyKeys:
+    return MyKeys.model_validate(await session.get_one(UserKeys, user.id))

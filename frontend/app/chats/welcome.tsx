@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { api, tryAgain } from "@/lib/api";
+import { clearDeviceKeys, loadDeviceKeys } from "@/lib/device-keys";
 
 export function Welcome() {
   const router = useRouter();
@@ -13,17 +14,23 @@ export function Welcome() {
 
   useEffect(() => {
     let ignore = false;
-    api
-      .GET("/me")
-      .then(({ data, response }) => {
-        if (ignore) return;
-        if (data) setName(data.display_name);
-        else if (response.status === 401) router.replace("/login");
-        else setError(tryAgain);
-      })
-      .catch(() => {
-        if (!ignore) setError(tryAgain);
-      });
+    async function load() {
+      const { data, response } = await api.GET("/me");
+      if (ignore) return;
+      if (response.status === 401) {
+        await clearDeviceKeys();
+        return router.replace("/login");
+      }
+      if (!data) return setError(tryAgain);
+      // Browsers sometimes clear stored data. The password can unlock the keys again.
+      const keys = await loadDeviceKeys(data.id);
+      if (ignore) return;
+      if (keys) setName(data.display_name);
+      else router.replace("/login?unlock");
+    }
+    load().catch(() => {
+      if (!ignore) setError(tryAgain);
+    });
     return () => {
       ignore = true;
     };
@@ -34,7 +41,10 @@ export function Welcome() {
     setLeaving(true);
     try {
       const { response } = await api.POST("/auth/logout");
-      if (response.ok) return router.replace("/login");
+      if (response.ok) {
+        await clearDeviceKeys();
+        return router.replace("/login");
+      }
     } catch {
       // Handled below, together with refusals from the backend.
     }

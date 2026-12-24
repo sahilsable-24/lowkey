@@ -1,4 +1,7 @@
 import asyncio
+import base64
+import hashlib
+import hmac
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -28,6 +31,13 @@ async def verify_password(password: str, password_hash: str | None) -> bool:
     except (VerificationError, InvalidHashError):
         return False
     return password_hash is not None
+
+
+def fake_salt(identifier: str) -> str:
+    """A salt for an account that doesn't exist. Always the same, as a real one would be."""
+    key = get_settings().jwt_secret.get_secret_value().encode()
+    digest = hmac.digest(key, f"fake-salt:{identifier}".encode(), hashlib.sha256)
+    return base64.urlsafe_b64encode(digest[:16]).decode().rstrip("=")
 
 
 def create_access_token(user_id: uuid.UUID) -> str:
