@@ -1,0 +1,217 @@
+import uuid
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from sqlalchemy import func, select, true
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import aliased
+
+from app.db import SessionDep
+from app.dependencies import CurrentUser
+from app.models import (
+    Conversation,
+    ConversationKey,
+    ConversationMember,
+    Message,
+    User,
+    UserKeys,
+)
+from app.schemas import (
+    ConversationOut,
+    Member,
+    MessageOut,
+    MessagePage,
+    MyConversationKey,
+    NewConversationKey,
+    NewMessage,
+)
+
+router = APIRouter(prefix="/conversations", tags=["conversations"])
+
+
+async def get_my_conversation(
+    conversation_id: uuid.UUID, user: CurrentUser, session: SessionDep
+) -> uuid.UUID:
+    """Every route for one conversation goes through this check."""
+    member = await session.get(ConversationMember, (conversation_id, user.id))
+    if member is None:
+        # The same answer whether it doesn't exist or belongs to others.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found.")
+    return conversation_id
+
+
+MyConversation = Annotated[uuid.UUID, Depends(get_my_conversation)]
+
+
+@router.get("")
+async def list_conversations(
+    user: CurrentUser, session: SessionDep
+) -> list[ConversationOut]:
+    """My conversations, most recently active first."""
+    latest = aliased(
+        Message,
+        select(Message)
+        .where(Message.conversation_id == Conversation.id)
+        .order_by(Message.id.desc())
+        .limit(1)
+        .lateral(),
+    )
+    rows = (
+        await session.execute(
+            select(Conversation, latest)
+            .join(
+                ConversationMember,
+                ConversationMember.conversation_id == Conversation.id,
+            )
+            .outerjoin(latest, true())
+            .where(ConversationMember.user_id == user.id)
+            .order_by(func.coalesce(latest.id, Conversation.id).desc())
+        )
+    ).all()
+
+    people = await session.execute(
+        select(ConversationMember, User, UserKeys)
+        .join(User, User.id == ConversationMember.user_id)
+        .join(UserKeys, UserKeys.user_id == User.id)
+        .where(ConversationMember.conversation_id.in_([c.id for c, _ in rows]))
+        .order_by(ConversationMember.joined_at, User.id)
+    )
+    members: dict[uuid.UUID, list[Member]] = {}
+    for member, person, keys in people:
+        members.setdefault(member.conversation_id, []).append(
+            Member(
+                id=person.id,
+                username=person.username,
+                display_name=person.display_name,
+                avatar_url=person.avatar_url,
+                role=member.role,
+                receive_public=keys.receive_public,
+                sign_public=keys.sign_public,
+            )
+        )
+    return [
+        ConversationOut(
+            id=conversation.id,
+            type=conversation.type,
+            name=conversation.name,
+            created_at=conversation.created_at,
+            members=members[conversation.id],
+            last_message=message and MessageOut.model_validate(message),
+        )
+        for conversation, message in rows
+    ]
+
+
+@router.get("/{conversation_id}/keys")
+async def my_conversation_keys(
+    conversation_id: MyConversation, user: CurrentUser, session: SessionDep
+) -> list[MyConversationKey]:
+    """My locked copies of this chat's keys, oldest first."""
+    keys = await session.scalars(
+        select(ConversationKey)
+        .where(
+            ConversationKey.conversation_id == conversation_id,
+            ConversationKey.user_id == user.id,
+        )
+        .order_by(ConversationKey.key_number)
+    )
+    return [MyConversationKey.model_validate(key) for key in keys]
+
+
+@router.post("/{conversation_id}/keys", status_code=status.HTTP_201_CREATED)
+async def add_conversation_key(
+    conversation_id: MyConversation,
+    data: NewConversationKey,
+    user: CurrentUser,
+    session: SessionDep,
+) -> None:
+    """Save a chat key made by a member's browser, locked once for each member."""
+    # One at a time, so two people opening a new chat together can't make rival keys.
+    await session.execute(
+        select(Conversation.id)
+        .where(Conversation.id == conversation_id)
+        .with_for_update()
+    )
+    if data.key_number != await _latest_key_number(session, conversation_id) + 1:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "This chat already has a newer key."
+        )
+    members = await session.scalars(
+        select(ConversationMember.user_id).where(
+            ConversationMember.conversation_id == conversation_id
+        )
+    )
+    if sorted(copy.user_id for copy in data.copies) != sorted(members):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "A chat key needs one copy for each member."
+        )
+    session.add_all(
+        ConversationKey(
+            conversation_id=conversation_id,
+            key_number=data.key_number,
+            created_by=user.id,
+            **copy.model_dump(),
+        )
+        for copy in data.copies
+    )
+    await session.commit()
+
+
+@router.get("/{conversation_id}/messages")
+async def list_messages(
+    conversation_id: MyConversation,
+    session: SessionDep,
+    before: uuid.UUID | None = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 50,
+) -> MessagePage:
+    query = select(Message).where(Message.conversation_id == conversation_id)
+    if before is not None:
+        query = query.where(Message.id < before)
+    # One extra tells us whether there is an older page.
+    found = await session.scalars(query.order_by(Message.id.desc()).limit(limit + 1))
+    rows = found.all()
+    page = [MessageOut.model_validate(message) for message in rows[:limit]]
+    return MessagePage(
+        messages=page, next_before=page[-1].id if len(rows) > limit else None
+    )
+
+
+@router.post("/{conversation_id}/messages", status_code=status.HTTP_201_CREATED)
+async def send_message(
+    conversation_id: MyConversation,
+    data: NewMessage,
+    user: CurrentUser,
+    session: SessionDep,
+) -> MessageOut:
+    """Save a locked message. Sending the same `client_id` again changes nothing."""
+    if data.key_number != await _latest_key_number(session, conversation_id):
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Use the latest key for this chat."
+        )
+    message = await session.scalar(
+        insert(Message)
+        .values(
+            conversation_id=conversation_id, sender_id=user.id, **data.model_dump()
+        )
+        .on_conflict_do_nothing(constraint="uq_messages_client_id")
+        .returning(Message)
+    )
+    if message is None:
+        message = await session.scalar(
+            select(Message).where(
+                Message.conversation_id == conversation_id,
+                Message.sender_id == user.id,
+                Message.client_id == data.client_id,
+            )
+        )
+    await session.commit()
+    return MessageOut.model_validate(message)
+
+
+async def _latest_key_number(session: SessionDep, conversation_id: uuid.UUID) -> int:
+    """0 if the chat has no key yet."""
+    return await session.scalar(
+        select(func.coalesce(func.max(ConversationKey.key_number), 0)).where(
+            ConversationKey.conversation_id == conversation_id
+        )
+    )

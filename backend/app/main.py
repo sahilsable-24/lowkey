@@ -3,7 +3,7 @@ import logging
 from contextlib import asynccontextmanager
 from app.config import get_settings
 from app.redis import redis_client
-from app.routers import auth, users
+from app.routers import auth, conversations, users
 
 logger = logging.getLogger("lowkey")
 
@@ -19,6 +19,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Lowkey API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(users.router)
+app.include_router(conversations.router)
 
 @app.get("/health")
 async def health() -> dict[str,str]:

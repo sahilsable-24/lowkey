@@ -7,6 +7,7 @@ from sqlalchemy import (
     Index,
     String,
     Text,
+    UniqueConstraint,
     func,
     text,
 )
@@ -123,5 +124,59 @@ class ConversationMember(Base):
     __table_args__ = (
         CheckConstraint(
             "role IN ('member', 'admin')", name="ck_conversation_members_role"
+        ),
+    )
+
+
+class ConversationKey(Base):
+    """One member's locked copy of a chat key. We can't open it."""
+
+    __tablename__ = "conversation_keys"
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    # Starts at 1. The chat gets a new key when its members change.
+    key_number: Mapped[int] = mapped_column(primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_by: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL")
+    )
+    ephemeral_public: Mapped[str] = mapped_column(String(87))
+    locked_key: Mapped[str] = mapped_column(String(80))
+    signature: Mapped[str] = mapped_column(String(86))
+
+
+class Message(Base):
+    """A message as we see it: who, where and when, but only scrambled content."""
+
+    __tablename__ = "messages"
+
+    # uuidv7 ids sort by time, so they also give the order of the chat.
+    id: Mapped[uuid.UUID] = mapped_column(
+        primary_key=True, server_default=text("uuidv7()")
+    )
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE")
+    )
+    sender_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), index=True
+    )
+    # Chosen by the sender. Makes retries safe, and is covered by the signature.
+    client_id: Mapped[uuid.UUID]
+    key_number: Mapped[int]
+    nonce: Mapped[str] = mapped_column(String(16))
+    ciphertext: Mapped[str] = mapped_column(Text)
+    signature: Mapped[str] = mapped_column(String(86))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        Index("ix_messages_conversation_id_id", "conversation_id", "id"),
+        UniqueConstraint(
+            "conversation_id", "sender_id", "client_id", name="uq_messages_client_id"
         ),
     )
