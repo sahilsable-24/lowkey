@@ -1,0 +1,185 @@
+// Fetches a chat's messages and unlocks them. The text only exists in this browser.
+
+import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { openMessage, type Me } from "../crypto/messages";
+import { chatKeysQuery, findMember, type ChatKeys } from "./chat-keys";
+import { api } from "./client";
+import { conversationsQuery, type Conversation } from "./conversations";
+import type { components } from "./types";
+
+type LockedMessage = components["schemas"]["MessageOut"];
+
+export type ChatMessage = {
+  id: string;
+  /** Chosen by the sender before sending, so it is known before `id`. */
+  clientId: string;
+  senderId: string | null;
+  sentAt: Date;
+  /** Null if it couldn't be unlocked, or wasn't really written by the sender. */
+  text: string | null;
+};
+
+async function fetchPage(
+  conversation: Conversation,
+  me: Me,
+  client: QueryClient,
+  before?: string,
+  signal?: AbortSignal,
+) {
+  const [keys, { data, response }] = await Promise.all([
+    client.ensureQueryData(chatKeysQuery(conversation, me)),
+    api.GET("/conversations/{conversation_id}/messages", {
+      params: { path: { conversation_id: conversation.id }, query: { before } },
+      signal,
+    }),
+  ]);
+  if (!data) throw new Error(`Fetching messages failed with ${response.status}`);
+  const messages = await Promise.all(
+    data.messages.map((message) => unlock(message, conversation, keys, me)),
+  );
+  return {
+    messages: messages.reverse(),
+    olderFrom: data.next_before,
+    completeTo: data.messages[0]?.id ?? "",
+  };
+}
+
+async function unlock(
+  message: LockedMessage,
+  conversation: Conversation,
+  keys: ChatKeys,
+  me: Me,
+): Promise<ChatMessage> {
+  const key = keys.get(message.key_number);
+  const sender = findMember(conversation, message.sender_id, me);
+  const info = { conversationId: conversation.id, keyNumber: message.key_number };
+  const text =
+    key && sender
+      ? await openMessage(message, key, info, sender).catch(() => null)
+      : null;
+  return {
+    id: message.id,
+    clientId: message.client_id,
+    senderId: message.sender_id,
+    sentAt: new Date(message.created_at),
+    text,
+  };
+}
+
+/** Both lists as one, oldest first, each message once. The ids sort by time. */
+function merge(one: ChatMessage[], two: ChatMessage[]): ChatMessage[] {
+  const byId = new Map([...one, ...two].map((message) => [message.id, message]));
+  return [...byId.values()].sort((a, b) => (a.id < b.id ? -1 : 1));
+}
+
+/** What this browser has of a chat. */
+type Loaded = {
+  /** Oldest first. */
+  messages: ChatMessage[];
+  /** Where the next older page starts. Null once the first message is here. */
+  olderFrom: string | null;
+  /**
+   * The newest message that was fetched, so nothing before it is missing. Live messages
+   * come after it, and some between them may have been missed.
+   */
+  completeTo: string;
+};
+
+const messagesKey = (conversationId: string) => ["messages", conversationId];
+
+/** The latest messages of a chat, and any older ones already loaded. */
+export const messagesQuery = (conversation: Conversation, me: Me) =>
+  queryOptions({
+    queryKey: messagesKey(conversation.id),
+    queryFn: async ({ client, signal }): Promise<Loaded> => {
+      const page = await fetchPage(conversation, me, client, undefined, signal);
+      const known = client.getQueryData<Loaded>(messagesKey(conversation.id));
+      if (!known) return page;
+      const first = page.messages[0]?.id ?? "";
+      const last = page.messages.at(-1)?.id ?? "";
+      // Anything newer arrived live while this was being fetched.
+      const newer = known.messages.filter(({ id }) => id > last);
+      const older = known.messages.filter(({ id }) => id < first);
+      // If the page doesn't reach back that far, some in between were missed. Start
+      // from this page then, and load the older ones again when they are needed.
+      const connects = first <= known.completeTo;
+      if (!connects || older.length === 0) {
+        return { ...page, messages: merge(page.messages, newer) };
+      }
+      return {
+        messages: merge(older, merge(page.messages, newer)),
+        olderFrom: known.olderFrom,
+        completeTo: page.completeTo,
+      };
+    },
+  });
+
+/** Fetches again, even if the first fetch is still running and may miss what is new. */
+async function refresh(client: QueryClient, queryKey: string[]) {
+  const isEmpty = ({ state }: { state: { data: unknown } }) => state.data === undefined;
+  await client.cancelQueries({ queryKey, predicate: isEmpty });
+  await client.invalidateQueries({ queryKey });
+}
+
+/** Adds one new message, which came in live or was just sent, to what is on screen. */
+export async function receiveMessage(client: QueryClient, message: LockedMessage, me: Me) {
+  void refresh(client, conversationsQuery.queryKey);
+  const conversation = client
+    .getQueryData(conversationsQuery.queryKey)
+    ?.find(({ id }) => id === message.conversation_id);
+  const queryKey = messagesKey(message.conversation_id);
+  // A chat that hasn't been opened fetches everything when it is.
+  if (!conversation || !client.getQueryState(queryKey)) return;
+  // Still loading, or it failed. This message alone would look like the whole chat.
+  if (!client.getQueryData(queryKey)) return void refresh(client, queryKey);
+  try {
+    const keys = await client.ensureQueryData(chatKeysQuery(conversation, me));
+    const opened = await unlock(message, conversation, keys, me);
+    client.setQueryData<Loaded>(
+      queryKey,
+      (known) => known && { ...known, messages: merge(known.messages, [opened]) },
+    );
+  } catch {
+    // The chat key couldn't be fetched just now. Get the whole chat again instead.
+    void client.invalidateQueries({ queryKey });
+  }
+}
+
+/** Adds the next older page of a chat. */
+export async function loadOlder(client: QueryClient, conversation: Conversation, me: Me) {
+  const queryKey = messagesKey(conversation.id);
+  const before = client.getQueryData<Loaded>(queryKey)?.olderFrom;
+  if (!before) return;
+  const page = await fetchPage(conversation, me, client, before);
+  client.setQueryData<Loaded>(queryKey, (known) =>
+    // Unless the chat was loaded afresh in the meantime.
+    known?.olderFrom === before
+      ? {
+          ...known,
+          messages: merge(page.messages, known.messages),
+          olderFrom: page.olderFrom,
+        }
+      : known,
+  );
+}
+
+/** Everything that may have been missed while the live connection was down. */
+export function catchUp(client: QueryClient) {
+  void refresh(client, conversationsQuery.queryKey);
+  void refresh(client, ["messages"]);
+}
+
+/** The newest message of a chat, for the chat list. */
+export const lastMessageQuery = (conversation: Conversation, me: Me) => {
+  const message = conversation.last_message;
+  return queryOptions({
+    queryKey: ["last-message", conversation.id, message?.id],
+    enabled: message !== null,
+    // A saved message never changes.
+    staleTime: Infinity,
+    queryFn: async ({ client }) => {
+      const keys = await client.ensureQueryData(chatKeysQuery(conversation, me));
+      return unlock(message!, conversation, keys, me);
+    },
+  });
+};

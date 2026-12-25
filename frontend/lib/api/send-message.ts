@@ -1,0 +1,117 @@
+// Sends messages. One stays in the outbox, visible in the chat, until the server has it.
+
+import {
+  mutationOptions,
+  onlineManager,
+  useMutation,
+  useMutationState,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
+import { useSyncExternalStore } from "react";
+import { isStillMe } from "../crypto/device-keys";
+import { lockMessage, type Me } from "../crypto/messages";
+import { chatKeysQuery } from "./chat-keys";
+import { api } from "./client";
+import type { Conversation } from "./conversations";
+import { receiveMessage } from "./messages";
+
+/** What was written. The same `clientId` on every attempt means it is saved only once. */
+export type Draft = { clientId: string; text: string; writtenAt: Date };
+
+export type OutgoingMessage = Draft & { state: "sending" | "offline" | "failed" };
+
+/** The server answered and said no, so asking again at once is pointless. */
+class Refused extends Error {}
+
+const outboxKey = (conversationId: string) => ["send-message", conversationId];
+
+const isUnsent = ({ status }: { status: string }) =>
+  status === "pending" || status === "error";
+
+/** Whether any chat has messages the server doesn't have yet. */
+export function hasUnsent(client: QueryClient): boolean {
+  return client.getMutationCache().getAll().some(({ state }) => isUnsent(state));
+}
+
+const sendMutation = (conversation: Conversation, me: Me) =>
+  mutationOptions({
+    mutationKey: outboxKey(conversation.id),
+    // One at a time, so messages arrive in the order they were written.
+    scope: { id: conversation.id },
+    // A failed message must stay until it is sent again.
+    gcTime: Infinity,
+    retry: (failures, error) => failures < 2 && !(error instanceof Refused),
+    mutationFn: async ({ clientId, text }: Draft, { client }) => {
+      // It would be saved under the name of whoever logged in from another tab.
+      if (!(await isStillMe(me.id))) throw new Refused("The account has changed");
+      const keys = await client.ensureQueryData(chatKeysQuery(conversation, me));
+      const keyNumber = Math.max(...keys.keys());
+      const key = keys.get(keyNumber);
+      if (!key) throw new Refused("No key for this chat can be opened");
+      const info = { conversationId: conversation.id, keyNumber };
+      const { data, response } = await api.POST(
+        "/conversations/{conversation_id}/messages",
+        {
+          params: { path: { conversation_id: conversation.id } },
+          body: await lockMessage(text, key, info, me, clientId),
+        },
+      );
+      if (data) return data;
+      const message = `Sending failed with ${response.status}`;
+      throw response.status < 500 ? new Refused(message) : new Error(message);
+    },
+    // Runs before it leaves the outbox, so the message never blinks out of the chat.
+    onSuccess: (saved, _draft, _result, { client }) =>
+      receiveMessage(client, saved, me),
+  });
+
+export function useSendMessage(conversation: Conversation, me: Me) {
+  const client = useQueryClient();
+  const { mutate } = useMutation(sendMutation(conversation, me));
+  /** Takes a message that failed out of the outbox. False if it isn't there any more. */
+  function discard({ clientId }: Draft): boolean {
+    const outbox = client.getMutationCache();
+    const failed = outbox.find({
+      mutationKey: outboxKey(conversation.id),
+      status: "error",
+      predicate: ({ state }) => (state.variables as Draft).clientId === clientId,
+    });
+    if (failed) outbox.remove(failed);
+    return failed !== undefined;
+  }
+
+  return {
+    send: (text: string) =>
+      mutate({ clientId: crypto.randomUUID(), text, writtenAt: new Date() }),
+    /** Swaps the failed attempt for a new one. */
+    sendAgain: ({ clientId, text, writtenAt }: Draft) => {
+      if (discard({ clientId, text, writtenAt })) mutate({ clientId, text, writtenAt });
+    },
+    discard,
+  };
+}
+
+/** Messages the server doesn't have yet, oldest first. */
+export function useOutbox(conversationId: string): OutgoingMessage[] {
+  // A message also pauses while it waits for the one before it, which isn't being offline.
+  const online = useSyncExternalStore(
+    (changed) => onlineManager.subscribe(changed),
+    () => onlineManager.isOnline(),
+    () => true,
+  );
+  const unsent = useMutationState({
+    filters: {
+      mutationKey: outboxKey(conversationId),
+      predicate: ({ state }) => isUnsent(state),
+    },
+    select: ({ state }) => ({
+      ...(state.variables as Draft),
+      failed: state.status === "error",
+    }),
+  });
+  return unsent.map(({ failed, ...draft }) => ({
+    ...draft,
+    state: failed ? "failed" : online ? "sending" : "offline",
+  }));
+}

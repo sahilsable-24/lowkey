@@ -10,12 +10,21 @@
   --color-divider: #2c2c2e;
   --color-foreground: #f5f5f7;
   --color-muted: #8e8e93;
-  /* Blue belongs to conversation: sent messages, unread dots, badges. Not buttons. */
+  /* Only for what is new: unread dots and badges. */
   --color-accent: #0a6cff;
+
+  /* Avatars. Each person keeps one. */
+  --color-tone-moss: #4f5b3a;
+  --color-tone-clay: #7a4a3c;
+  --color-tone-slate: #3f5570;
+  --color-tone-plum: #5f4468;
+  --color-tone-teal: #2f5c5a;
+  --color-tone-ochre: #6e5626;
+
   --color-danger: #ff453a;
 
   --radius-input: 12px;
-  --radius-bubble: 20px;
+  --radius-bubble: 14px;
   --radius-card: 24px;
 
   /* The whole type system. Tailwind's own sizes are removed so nothing else can creep in. */
@@ -48,6 +57,22 @@
   --text-caption: 0.75rem;
   --text-caption--line-height: 1.4;
   --text-caption--letter-spacing: 0em;
+
+  /* One-time entrances. Always use them with "motion-safe:". */
+  --animate-settle: settle 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-appear: appear 260ms ease-out;
+
+  @keyframes settle {
+    from {
+      opacity: 0;
+      transform: translateY(12px);
+    }
+  }
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
 }
 
 @theme inline {
@@ -57,6 +82,8 @@
 @layer base {
   html {
     color-scheme: dark;
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line) transparent;
   }
 
   body {

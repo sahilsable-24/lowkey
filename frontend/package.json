@@ -11,6 +11,7 @@
     "types:api": "openapi-typescript http://127.0.0.1:8000/openapi.json -o lib/api/types.ts"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.9",
     "next": "16.5.3",
     "openapi-fetch": "^0.17.0",
     "react": "19.3.1",

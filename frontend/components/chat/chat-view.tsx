@@ -1,0 +1,134 @@
+"use client";
+
+import { useQuery } from "@tanstack/react-query";
+import Link from "next/link";
+import { useRef, type ReactNode } from "react";
+import { tryAgain } from "@/lib/api/client";
+import {
+  avatarIdOf,
+  conversationsQuery,
+  lastFromOthers,
+  titleOf,
+  type Conversation,
+} from "@/lib/api/conversations";
+import { messagesQuery } from "@/lib/api/messages";
+import { useOutbox, useSendMessage } from "@/lib/api/send-message";
+import { Avatar } from "./avatar";
+import { Composer } from "./composer";
+import { useMe } from "./me";
+import { MessageList } from "./message-list";
+import { OlderMessages } from "./older-messages";
+
+function Notice({ children, alert }: { children: ReactNode; alert?: boolean }) {
+  return (
+    <p
+      role={alert ? "alert" : undefined}
+      className={`m-auto px-6 text-center text-label ${alert ? "text-danger" : "text-muted"}`}
+    >
+      {children}
+    </p>
+  );
+}
+
+function Header({ conversation }: { conversation?: Conversation }) {
+  const me = useMe();
+  const title = conversation && titleOf(conversation, me.id);
+  return (
+    <header className="flex h-20 shrink-0 items-center gap-3 border-b border-divider px-4 md:px-10">
+      <Link
+        href="/chats"
+        aria-label="Back to messages"
+        className="-ml-3 flex size-11 shrink-0 items-center justify-center md:hidden"
+      >
+        <svg
+          width="12"
+          height="20"
+          viewBox="0 0 12 20"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M10 2 2 10l8 8" />
+        </svg>
+      </Link>
+      {conversation && title && (
+        <>
+          <Avatar
+            id={avatarIdOf(conversation, me.id)}
+            name={title}
+            size="small"
+            turnOn={lastFromOthers(conversation, me.id)}
+          />
+          <h2 className="min-w-0 truncate text-heading">{title}</h2>
+        </>
+      )}
+    </header>
+  );
+}
+
+function Messages({ conversation }: { conversation: Conversation }) {
+  const me = useMe();
+  const { data, isError } = useQuery(messagesQuery(conversation, me));
+
+  const outbox = useOutbox(conversation.id);
+  const { send, sendAgain, discard } = useSendMessage(conversation, me);
+  const scroller = useRef<HTMLDivElement>(null);
+
+  if (!data) return isError ? <Notice alert>{tryAgain}</Notice> : null;
+  const nameOf = (id: string | null) =>
+    conversation.members.find((member) => member.id === id)?.display_name ??
+    "Deleted account";
+  return (
+    <>
+      {/* Reversed, so the browser starts at the bottom and stays there. */}
+      <div
+        ref={scroller}
+        role="log"
+        aria-label="Messages"
+        className="flex min-h-0 flex-1 flex-col-reverse overflow-x-hidden overflow-y-auto motion-safe:animate-settle"
+      >
+        {data.messages.length + outbox.length === 0 && (
+          <Notice>No messages yet</Notice>
+        )}
+        {/* Always here, so that even the first message is animated. */}
+        <MessageList
+          messages={data.messages}
+          outbox={outbox}
+          onSendAgain={sendAgain}
+          onDiscard={discard}
+          myId={me.id}
+          nameOf={nameOf}
+        />
+        {data.olderFrom && (
+          <OlderMessages conversation={conversation} olderFrom={data.olderFrom} />
+        )}
+      </div>
+      <Composer
+        placeholder={`Message ${titleOf(conversation, me.id)}`}
+        onSend={(text) => {
+          send(text);
+          // Back to the newest message, which is position 0 in a reversed list. At once,
+          // because the new message would interrupt a smooth scroll.
+          scroller.current?.scrollTo({ top: 0 });
+        }}
+      />
+    </>
+  );
+}
+
+export function ChatView({ conversationId }: { conversationId: string }) {
+  const { data, isError } = useQuery(conversationsQuery);
+  const conversation = data?.find((one) => one.id === conversationId);
+
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <Header conversation={conversation} />
+      {conversation && <Messages key={conversation.id} conversation={conversation} />}
+      {data && !conversation && <Notice>This chat isn&apos;t available.</Notice>}
+      {!data && isError && <Notice alert>{tryAgain}</Notice>}
+    </div>
+  );
+}

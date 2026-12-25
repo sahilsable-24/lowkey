@@ -8,7 +8,7 @@ import { labelled } from "./password-secrets";
 
 type Schemas = components["schemas"];
 type LockedCopy = Schemas["LockedCopy"];
-type Me = { id: string; keys: MyKeys };
+export type Me = { id: string; keys: MyKeys };
 type Recipient = Pick<Schemas["Member"], "id" | "receive_public">;
 type Author = Pick<Schemas["Member"], "id" | "sign_public">;
 

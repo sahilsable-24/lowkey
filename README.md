@@ -24,11 +24,12 @@ backend/                 The server: accounts, messages and the database
 frontend/                The website
   app/                   The pages; each folder is a web address
     (auth)/              Login and sign-up
-    chats/               The page after logging in
+    chats/               The chat screen, after logging in
     globals.css          Colours and text styles
   components/
     ui/                  Buttons and text boxes
     auth/                Password checklist, recovery key
+    chat/                Chat list, open chat, message box, avatars
     brand/               Logo and "keep it lowkey"
   lib/
     api/                 Talking to the server
