@@ -3,7 +3,7 @@
 
 import type { QueryClient } from "@tanstack/react-query";
 import { api } from "./client";
-import { conversationsQuery, type Conversation } from "./conversations";
+import { conversationsQuery, lastFromOthers, type Conversation } from "./conversations";
 import type { MessageRead } from "./live";
 
 /** Tells the server, which tells everyone in the chat. */
@@ -36,6 +36,13 @@ export function receiveRead(client: QueryClient, read: MessageRead) {
   if (client.isFetching({ queryKey: conversationsQuery.queryKey })) {
     void client.invalidateQueries({ queryKey: conversationsQuery.queryKey });
   }
+}
+
+/** Whether the newest message is from someone else and I haven't read it. */
+export function isUnread(conversation: Conversation, myId: string): boolean {
+  const newest = lastFromOthers(conversation, myId);
+  const me = conversation.members.find(({ id }) => id === myId);
+  return newest !== undefined && (me?.last_read_message_id ?? "") < newest;
 }
 
 /** The newest message that everyone else has read, or "" if there is none. */
