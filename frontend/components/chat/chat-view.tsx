@@ -12,6 +12,7 @@ import {
   type Conversation,
 } from "@/lib/api/conversations";
 import { messagesQuery } from "@/lib/api/messages";
+import { isSomeoneHere } from "@/lib/api/presence";
 import { readByAll } from "@/lib/api/reading";
 import { useOutbox, useSendMessage } from "@/lib/api/send-message";
 import { Avatar } from "./avatar";
@@ -37,6 +38,7 @@ function Notice({ children, alert }: { children: ReactNode; alert?: boolean }) {
 function Header({ conversation }: { conversation?: Conversation }) {
   const me = useMe();
   const title = conversation && titleOf(conversation, me.id);
+  const here = conversation !== undefined && isSomeoneHere(conversation, me.id);
   return (
     <header className="flex h-20 shrink-0 items-center gap-3 border-b border-divider px-4 md:px-10">
       <Link
@@ -66,7 +68,18 @@ function Header({ conversation }: { conversation?: Conversation }) {
             size="small"
             turnOn={lastFromOthers(conversation, me.id)}
           />
-          <h2 className="min-w-0 truncate text-heading">{title}</h2>
+          <div className="min-w-0">
+            <h2 className="truncate text-heading">{title}</h2>
+            {/* Opens and closes, so the name glides aside instead of jumping. */}
+            <div
+              aria-hidden={!here}
+              className={`grid text-label text-muted transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
+                here ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0"
+              }`}
+            >
+              <p className="min-h-0 overflow-hidden">here</p>
+            </div>
+          </div>
         </>
       )}
     </header>

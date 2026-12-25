@@ -141,7 +141,7 @@ export const messagesQuery = (conversation: Conversation, me: Me) =>
   });
 
 /** Fetches again, even if the first fetch is still running and may miss what is new. */
-async function refresh(client: QueryClient, queryKey: string[]) {
+export async function refresh(client: QueryClient, queryKey: string[]) {
   const isEmpty = ({ state }: { state: { data: unknown } }) => state.data === undefined;
   await client.cancelQueries({ queryKey, predicate: isEmpty });
   await client.invalidateQueries({ queryKey });

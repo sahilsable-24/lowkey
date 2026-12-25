@@ -83,12 +83,15 @@ async def test_a_second_device_changes_nothing(people, watch):
 
 
 async def test_reloading_the_page_does_not_look_like_leaving(
-    people, watch, monkeypatch
+    client, people, watch, monkeypatch
 ):
     monkeypatch.setattr(presence, "GRACE", 0.6)
     asha, before = await watch("asha"), await watch("sahil")
     await seen(asha, 1)
     await before.disconnect()
+    await asyncio.sleep(0.2)
+    # Fetching the list in the meantime mustn't show it either.
+    assert await online_in_list(client, people[1]["asha"]) == {"asha", "sahil"}
     await watch("sahil")
     await asyncio.sleep(0.8)
     assert False not in await seen(asha, 1)

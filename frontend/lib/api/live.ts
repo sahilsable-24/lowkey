@@ -11,12 +11,15 @@ export type MessageRead = {
   message_id: string;
 };
 export type Typing = { conversation_id: string; user_id: string; typing: boolean };
+export type Presence = { user_id: string; online: boolean };
 type ServerEvents = {
   "message:new": (message: components["schemas"]["MessageOut"]) => void;
   /** The message as it is now, without its content. */
   "message:deleted": (message: components["schemas"]["MessageOut"]) => void;
   "message:read": (read: MessageRead) => void;
   typing: (typing: Typing) => void;
+  /** Someone I share a chat with came or left. */
+  presence: (presence: Presence) => void;
 };
 type BrowserEvents = {
   typing: (signal: Omit<Typing, "user_id">) => void;

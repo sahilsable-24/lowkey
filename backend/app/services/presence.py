@@ -100,8 +100,10 @@ async def _leave(sid: str, user_id: uuid.UUID, renewing: asyncio.Task) -> None:
     # A renewal that was under way must not put the place back afterwards.
     await asyncio.wait([renewing])
     try:
-        await redis_client.zrem(_key(user_id), sid)
+        # Still counts as here for a moment, for anyone who asks in the meantime.
+        await redis_client.zadd(_key(user_id), {sid: time.time() + GRACE}, xx=True)
         await asyncio.sleep(GRACE)
+        await redis_client.zrem(_key(user_id), sid)
         if not await who_is_online([user_id]):
             await _announce(user_id)
     except RedisError as exc:

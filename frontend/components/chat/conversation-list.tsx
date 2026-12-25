@@ -10,6 +10,7 @@ import {
   lastFromOthers,
   titleOf,
 } from "@/lib/api/conversations";
+import { isSomeoneHere } from "@/lib/api/presence";
 import { isUnread } from "@/lib/api/reading";
 import { Avatar } from "./avatar";
 import { LastActive, Preview } from "./conversation-preview";
@@ -36,6 +37,7 @@ export function ConversationList() {
         const title = titleOf(conversation, me.id);
         const isOpen = conversation.id === openId;
         const unread = isUnread(conversation, me.id);
+        const here = isSomeoneHere(conversation, me.id);
         // A chat I'm looking at is read within a moment. Wait for that, so its dot
         // doesn't flash with every message.
         const delay = unread && isOpen ? "delay-700" : "";
@@ -54,14 +56,24 @@ export function ConversationList() {
                   unread ? "scale-100 opacity-100" : "scale-0 opacity-0"
                 }`}
               />
-              <Avatar
-                id={avatarIdOf(conversation, me.id)}
-                name={title}
-                turnOn={lastFromOthers(conversation, me.id)}
-              />
+              <span className="relative shrink-0">
+                <Avatar
+                  id={avatarIdOf(conversation, me.id)}
+                  name={title}
+                  turnOn={lastFromOthers(conversation, me.id)}
+                />
+                <span
+                  aria-hidden="true"
+                  data-here={here || undefined}
+                  className={`absolute -right-0.5 -bottom-0.5 size-3 rounded-full bg-foreground transition duration-300 motion-reduce:transition-none ${
+                    here ? "scale-100 opacity-100" : "scale-0 opacity-0"
+                  }`}
+                />
+              </span>
               <span className="min-w-0">
                 <span className="block truncate font-medium">
                   {title}
+                  {here && <span className="sr-only">, here</span>}
                   {unread && <span className="sr-only">, unread</span>}
                 </span>
                 <span

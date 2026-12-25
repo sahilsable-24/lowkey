@@ -11,6 +11,7 @@ import { TypingContext } from "@/components/chat/typing";
 import { api, tryAgain } from "@/lib/api/client";
 import { openLiveConnection } from "@/lib/api/live";
 import { catchUp, receiveDeleted, receiveMessage } from "@/lib/api/messages";
+import { followPresence } from "@/lib/api/presence";
 import { receiveRead } from "@/lib/api/reading";
 import { hasUnsent } from "@/lib/api/send-message";
 import { TypingBoard } from "@/lib/api/typing";
@@ -73,9 +74,11 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
       receiveDeleted(queryClient, message),
     );
     live.socket.on("message:read", (read) => receiveRead(queryClient, read));
-    const detach = typingBoard.attach(live.socket);
+    const detachTyping = typingBoard.attach(live.socket);
+    const detachPresence = followPresence(queryClient, live.socket);
     return () => {
-      detach();
+      detachTyping();
+      detachPresence();
       live.close();
     };
   }, [me, router, queryClient, typingBoard]);
