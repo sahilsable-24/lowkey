@@ -10,11 +10,16 @@ export type MessageRead = {
   user_id: string;
   message_id: string;
 };
+export type Typing = { conversation_id: string; user_id: string; typing: boolean };
 type ServerEvents = {
   "message:new": (message: components["schemas"]["MessageOut"]) => void;
   "message:read": (read: MessageRead) => void;
+  typing: (typing: Typing) => void;
 };
-export type LiveConnection = Socket<ServerEvents, Record<string, never>>;
+type BrowserEvents = {
+  typing: (signal: Omit<Typing, "user_id">) => void;
+};
+export type LiveConnection = Socket<ServerEvents, BrowserEvents>;
 
 /**
  * Opens the connection and keeps it open. Anything sent while it was down is missed, so

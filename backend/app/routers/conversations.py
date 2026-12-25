@@ -1,5 +1,4 @@
 import uuid
-from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -28,6 +27,7 @@ from app.schemas.conversations import (
     NewMessage,
     ReadUpTo,
 )
+from app.services.members import member_ids
 from app.services.realtime import send_to_users
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
@@ -141,7 +141,7 @@ async def add_conversation_key(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This chat already has a newer key."
         )
-    members = await _member_ids(session, conversation_id)
+    members = await member_ids(session, conversation_id)
     if sorted(copy.user_id for copy in data.copies) != sorted(members):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A chat key needs one copy for each member."
@@ -210,13 +210,13 @@ async def send_message(
             )
         )
     # Looked up for every message, so people who left stop receiving at once.
-    member_ids = await _member_ids(session, conversation_id)
+    everyone = await member_ids(session, conversation_id)
     await session.commit()
 
     saved = MessageOut.model_validate(message)
     if is_new:
         # The sender is included, for their other devices.
-        await send_to_users(member_ids, "message:new", saved)
+        await send_to_users(everyone, "message:new", saved)
     return saved
 
 
@@ -245,25 +245,14 @@ async def mark_read(
         .values(last_read_message_id=message.id)
         .returning(ConversationMember.user_id)
     )
-    member_ids = await _member_ids(session, conversation_id)
+    everyone = await member_ids(session, conversation_id)
     await session.commit()
     if moved is not None:
         # Me too, for my other devices.
         read = MessageRead(
             conversation_id=conversation_id, user_id=user.id, message_id=message.id
         )
-        await send_to_users(member_ids, "message:read", read)
-
-
-async def _member_ids(
-    session: SessionDep, conversation_id: uuid.UUID
-) -> Sequence[uuid.UUID]:
-    members = await session.scalars(
-        select(ConversationMember.user_id).where(
-            ConversationMember.conversation_id == conversation_id
-        )
-    )
-    return members.all()
+        await send_to_users(everyone, "message:read", read)
 
 
 async def _latest_key_number(session: SessionDep, conversation_id: uuid.UUID) -> int:

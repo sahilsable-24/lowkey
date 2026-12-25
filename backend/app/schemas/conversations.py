@@ -81,6 +81,19 @@ class MessageRead(BaseModel):
     message_id: uuid.UUID
 
 
+class TypingSignal(BaseModel):
+    """Sent live by a browser whenever its user starts, keeps on or stops typing."""
+
+    conversation_id: uuid.UUID
+    typing: bool
+
+
+class Typing(TypingSignal):
+    """What the others in the chat get."""
+
+    user_id: uuid.UUID
+
+
 class Member(BaseModel):
     id: uuid.UUID
     username: str

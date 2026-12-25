@@ -2,6 +2,7 @@
 
 import { useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { flyAway } from "./motion";
+import { useTypingSignal } from "./typing";
 
 // The server accepts about this much.
 const longest = 4000;
@@ -10,13 +11,16 @@ const longest = 4000;
 const usesTouchKeyboard = () => window.matchMedia("(pointer: coarse)").matches;
 
 export function Composer({
+  conversationId,
   placeholder,
   onSend,
 }: {
+  conversationId: string;
   placeholder: string;
   onSend: (text: string) => void;
 }) {
   const [text, setText] = useState("");
+  const signalTyping = useTypingSignal(conversationId);
   const arrow = useRef<SVGSVGElement>(null);
   const ready = text.trim() !== "";
 
@@ -24,6 +28,7 @@ export function Composer({
     if (!ready) return;
     onSend(text.trim());
     setText("");
+    signalTyping("");
     flyAway(arrow.current);
   }
 
@@ -47,7 +52,10 @@ export function Composer({
       <div className="flex items-end rounded-bubble border border-transparent bg-surface-2 transition-colors duration-150 focus-within:border-line">
         <textarea
           value={text}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => {
+            setText(event.target.value);
+            signalTyping(event.target.value);
+          }}
           onKeyDown={onKeyDown}
           rows={1}
           maxLength={longest}

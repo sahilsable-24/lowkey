@@ -12,7 +12,7 @@ import {
 } from "@/lib/api/conversations";
 import { isUnread } from "@/lib/api/reading";
 import { Avatar } from "./avatar";
-import { LastActive, LastMessage } from "./conversation-preview";
+import { LastActive, Preview } from "./conversation-preview";
 import { useMe } from "./me";
 
 export function ConversationList() {
@@ -74,7 +74,7 @@ export function ConversationList() {
                     key={conversation.last_message?.id}
                     className="motion-safe:animate-appear"
                   >
-                    <LastMessage conversation={conversation} />
+                    <Preview conversation={conversation} />
                   </span>
                 </span>
               </span>

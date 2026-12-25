@@ -20,6 +20,7 @@ import { useMe } from "./me";
 import { MessageList } from "./message-list";
 import { OlderMessages } from "./older-messages";
 import { useReportReading } from "./reading";
+import { TypingBubble } from "./typing";
 
 function Notice({ children, alert }: { children: ReactNode; alert?: boolean }) {
   return (
@@ -93,6 +94,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
         aria-label="Messages"
         className="flex min-h-0 flex-1 touch-pan-y touch-pinch-zoom flex-col-reverse overflow-x-hidden overflow-y-auto motion-safe:animate-settle"
       >
+        <TypingBubble conversation={conversation} />
         {data.messages.length + outbox.length === 0 && (
           <Notice>No messages yet</Notice>
         )}
@@ -111,6 +113,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
         )}
       </div>
       <Composer
+        conversationId={conversation.id}
         placeholder={`Message ${titleOf(conversation, me.id)}`}
         onSend={(text) => {
           send(text);

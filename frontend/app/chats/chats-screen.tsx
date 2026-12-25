@@ -7,11 +7,13 @@ import { Avatar } from "@/components/chat/avatar";
 import { ConversationList } from "@/components/chat/conversation-list";
 import { MeContext, type Me } from "@/components/chat/me";
 import { useLeaveWarning, useSameAccount } from "@/components/chat/session-guards";
+import { TypingContext } from "@/components/chat/typing";
 import { api, tryAgain } from "@/lib/api/client";
 import { openLiveConnection } from "@/lib/api/live";
 import { catchUp, receiveMessage } from "@/lib/api/messages";
 import { receiveRead } from "@/lib/api/reading";
 import { hasUnsent } from "@/lib/api/send-message";
+import { TypingBoard } from "@/lib/api/typing";
 import { clearDeviceKeys, loadDeviceKeys } from "@/lib/crypto/device-keys";
 
 export function ChatsScreen({ children }: { children: ReactNode }) {
@@ -19,6 +21,7 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const chatIsOpen = useParams<{ id?: string }>().id !== undefined;
   const [me, setMe] = useState<Me>();
+  const [typingBoard] = useState(() => new TypingBoard());
   const [error, setError] = useState<string>();
   const [leaving, setLeaving] = useState(false);
   // Set after the first click on "Log out" if messages would be lost.
@@ -59,12 +62,20 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
     });
     // Whatever was sent while disconnected never arrives here, so fetch on every connect.
     live.socket.on("connect", () => catchUp(queryClient));
-    live.socket.on("message:new", (message) =>
-      receiveMessage(queryClient, message, me),
-    );
+    live.socket.on("message:new", (message) => {
+      if (message.sender_id) {
+        const { conversation_id, sender_id: user_id } = message;
+        typingBoard.stopped({ conversation_id, user_id });
+      }
+      void receiveMessage(queryClient, message, me);
+    });
     live.socket.on("message:read", (read) => receiveRead(queryClient, read));
-    return live.close;
-  }, [me, router, queryClient]);
+    const detach = typingBoard.attach(live.socket);
+    return () => {
+      detach();
+      live.close();
+    };
+  }, [me, router, queryClient, typingBoard]);
 
   async function logOut() {
     setError(undefined);
@@ -88,53 +99,55 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
   // Phones show either the list or the open chat, wider screens show both.
   return (
     <MeContext value={me}>
-      <div className="flex h-dvh">
-        <div
-          className={`${chatIsOpen ? "max-md:hidden" : ""} flex w-full flex-col px-5 md:w-90 md:shrink-0 md:border-r md:border-divider md:bg-surface-1 md:px-4`}
-        >
-          <h1 className="px-2 pt-8 pb-6 text-title max-md:px-0">Messages</h1>
-          <nav aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto">
-            {me && <ConversationList />}
-          </nav>
-          {error && (
-            <p role="alert" className="px-2 pt-3 text-label text-danger">
-              {error}
-            </p>
-          )}
-          {losesUnsent && (
-            <p role="alert" className="px-2 pt-3 text-label text-danger">
-              Some messages haven&apos;t been sent yet. Logging out deletes them.
-            </p>
-          )}
-          {me && (
-            <div className="my-4 flex items-center gap-3 rounded-input bg-surface-2 p-3 md:my-6">
-              <Avatar id={me.id} name={me.display_name} size="small" />
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-medium">{me.display_name}</p>
-                <p className="truncate text-caption text-muted">@{me.username}</p>
+      <TypingContext value={typingBoard}>
+        <div className="flex h-dvh">
+          <div
+            className={`${chatIsOpen ? "max-md:hidden" : ""} flex w-full flex-col px-5 md:w-90 md:shrink-0 md:border-r md:border-divider md:bg-surface-1 md:px-4`}
+          >
+            <h1 className="px-2 pt-8 pb-6 text-title max-md:px-0">Messages</h1>
+            <nav aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto">
+              {me && <ConversationList />}
+            </nav>
+            {error && (
+              <p role="alert" className="px-2 pt-3 text-label text-danger">
+                {error}
+              </p>
+            )}
+            {losesUnsent && (
+              <p role="alert" className="px-2 pt-3 text-label text-danger">
+                Some messages haven&apos;t been sent yet. Logging out deletes them.
+              </p>
+            )}
+            {me && (
+              <div className="my-4 flex items-center gap-3 rounded-input bg-surface-2 p-3 md:my-6">
+                <Avatar id={me.id} name={me.display_name} size="small" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-medium">{me.display_name}</p>
+                  <p className="truncate text-caption text-muted">@{me.username}</p>
+                </div>
+                <button
+                  type="button"
+                  disabled={leaving}
+                  onClick={logOut}
+                  className="h-11 shrink-0 cursor-pointer rounded-full bg-surface-3 px-4 text-label transition duration-150 hover:bg-line disabled:pointer-events-none disabled:text-muted"
+                >
+                  {leaving ? "Logging out" : losesUnsent ? "Log out anyway" : "Log out"}
+                </button>
               </div>
-              <button
-                type="button"
-                disabled={leaving}
-                onClick={logOut}
-                className="h-11 shrink-0 cursor-pointer rounded-full bg-surface-3 px-4 text-label transition duration-150 hover:bg-line disabled:pointer-events-none disabled:text-muted"
-              >
-                {leaving ? "Logging out" : losesUnsent ? "Log out anyway" : "Log out"}
-              </button>
-            </div>
-          )}
+            )}
+          </div>
+          <main className={`${chatIsOpen ? "" : "max-md:hidden"} flex min-w-0 flex-1`}>
+            {me
+              ? children
+              : error && (
+                  // On phones the list, with its own copy of this, is hidden.
+                  <p role="alert" className="m-auto px-6 text-label text-danger md:hidden">
+                    {error}
+                  </p>
+                )}
+          </main>
         </div>
-        <main className={`${chatIsOpen ? "" : "max-md:hidden"} flex min-w-0 flex-1`}>
-          {me
-            ? children
-            : error && (
-                // On phones the list, with its own copy of this, is hidden.
-                <p role="alert" className="m-auto px-6 text-label text-danger md:hidden">
-                  {error}
-                </p>
-              )}
-        </main>
-      </div>
+      </TypingContext>
     </MeContext>
   );
 }

@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import type { Conversation } from "@/lib/api/conversations";
 import { lastMessageQuery } from "@/lib/api/messages";
 import { useMe } from "./me";
+import { TypingText, useWhoIsTyping } from "./typing";
 
 const minute = 60 * 1000;
 const hour = 60 * minute;
@@ -34,8 +35,15 @@ export function LastActive({ sentAt }: { sentAt: string }) {
   );
 }
 
+/** The last message of a chat, or that someone is typing the next one. */
+export function Preview({ conversation }: { conversation: Conversation }) {
+  const typing = useWhoIsTyping(conversation);
+  if (typing.length === 0) return <LastMessage conversation={conversation} />;
+  return <TypingText names={conversation.type === "dm" ? undefined : typing.join(", ")} />;
+}
+
 /** The last message of a chat, unlocked here in the browser. */
-export function LastMessage({ conversation }: { conversation: Conversation }) {
+function LastMessage({ conversation }: { conversation: Conversation }) {
   const me = useMe();
   const { data, isError } = useQuery({
     ...lastMessageQuery(conversation, me),

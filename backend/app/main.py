@@ -6,6 +6,9 @@ from fastapi import FastAPI
 from app.core.config import get_settings
 from app.core.redis import redis_client
 from app.routers import auth, conversations, users
+
+# Loading it is what makes the live connection listen for typing.
+from app.services import typing_signal  # noqa: F401
 from app.services.realtime import realtime_app
 
 logger = logging.getLogger("lowkey")
