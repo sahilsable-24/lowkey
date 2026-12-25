@@ -220,6 +220,40 @@ async def send_message(
     return saved
 
 
+@router.delete("/{conversation_id}/messages/{message_id}")
+async def delete_message(
+    conversation_id: MyConversation,
+    message_id: uuid.UUID,
+    user: CurrentUser,
+    session: SessionDep,
+) -> MessageOut:
+    """Wipe my own message for everyone, and tell the chat live.
+
+    Only an empty note that it existed stays. Deleting it again changes nothing.
+    """
+    message = await session.get(Message, message_id)
+    if message is None or message.conversation_id != conversation_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found.")
+    if message.sender_id != user.id:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "You can only delete your own messages."
+        )
+    wiped = await session.scalar(
+        update(Message)
+        .where(Message.id == message_id, Message.deleted_at.is_(None))
+        .values(nonce=None, ciphertext=None, signature=None, deleted_at=func.now())
+        .returning(Message.id)
+    )
+    everyone = await member_ids(session, conversation_id)
+    await session.commit()
+    await session.refresh(message)
+    deleted = MessageOut.model_validate(message)
+    if wiped is not None:
+        # Me too, for my other devices.
+        await send_to_users(everyone, "message:deleted", deleted)
+    return deleted
+
+
 @router.put("/{conversation_id}/read", status_code=status.HTTP_204_NO_CONTENT)
 async def mark_read(
     conversation_id: MyConversation,

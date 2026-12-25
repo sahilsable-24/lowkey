@@ -55,6 +55,7 @@ function LastMessage({ conversation }: { conversation: Conversation }) {
   if (isError) return "Couldn't open the last message";
   // Not unlocked yet. The space keeps the row from changing height.
   if (!data) return "\u00a0";
+  if (data.deleted) return "Message deleted";
   if (data.text === null) return "This message can't be unlocked";
   if (data.senderId === me.id) return `You: ${data.text}`;
   if (conversation.type === "dm") return data.text;

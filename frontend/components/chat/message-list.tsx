@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useRef } from "react";
 import type { ChatMessage } from "@/lib/api/messages";
 import type { Draft, OutgoingMessage } from "@/lib/api/send-message";
+import { DeleteButton, useHold } from "./delete-message";
 import { useArrivals, usePullForTimes } from "./motion";
 import { toneOf } from "./tone";
 
@@ -75,6 +76,7 @@ export function MessageList({
   outbox,
   onSendAgain,
   onDiscard,
+  onDelete,
   myId,
   readUpTo,
   nameOf,
@@ -83,6 +85,8 @@ export function MessageList({
   outbox: OutgoingMessage[];
   onSendAgain: (draft: Draft) => void;
   onDiscard: (draft: Draft) => void;
+  /** Asks before deleting my message with this id. */
+  onDelete: (messageId: string) => void;
   myId: string;
   /** Everyone else has read up to this message id. */
   readUpTo: string;
@@ -95,6 +99,8 @@ export function MessageList({
     ...messages.map((message) => ({ ...message, outgoing: undefined })),
     ...waiting.map((outgoing) => ({
       ...outgoing,
+      id: undefined,
+      deleted: false,
       senderId: myId,
       sentAt: outgoing.writtenAt,
       outgoing,
@@ -108,10 +114,13 @@ export function MessageList({
     useMemo(() => (allKeys ? allKeys.split(" ") : []), [allKeys]),
   );
   usePullForTimes(list);
+  const hold = useHold();
 
   // "Read" sits under my newest message that was read, until someone answers it.
   const answered = messages.findLastIndex(({ senderId }) => senderId !== myId);
-  const lastRead = messages.slice(answered + 1).findLast(({ id }) => id <= readUpTo);
+  const lastRead = messages
+    .slice(answered + 1)
+    .findLast(({ id, deleted }) => id <= readUpTo && !deleted);
 
   /** After a quiet hour. */
   const showsTime = (index: number) =>
@@ -127,8 +136,9 @@ export function MessageList({
       className="group/list relative flex flex-col px-4 py-6 empty:hidden md:px-10"
     >
       {everything.map((message, index) => {
-        const { senderId, sentAt, text, outgoing } = message;
+        const { id, senderId, sentAt, text, deleted, outgoing } = message;
         const mine = senderId === myId;
+        const askToDelete = mine && id && !deleted ? () => onDelete(id) : undefined;
         return (
           <Fragment key={keyOf(message)}>
             {showsTime(index) && (
@@ -139,12 +149,24 @@ export function MessageList({
             <li
               data-key={keyOf(message)}
               data-mine={mine || undefined}
-              className={`group max-w-[80%] rounded-bubble pointer-fine:relative px-4 py-2.5 wrap-anywhere whitespace-pre-wrap transition-[opacity,translate] duration-200 group-data-pulling/list:transition-none md:max-w-[65%] ${
+              {...(askToDelete && hold(askToDelete))}
+              className={`group max-w-[80%] rounded-bubble pointer-fine:relative px-4 py-2.5 wrap-anywhere whitespace-pre-wrap transition-[opacity,translate,background-color] duration-200 group-data-pulling/list:transition-none md:max-w-[65%] ${
                 followsOwn(index) ? "mt-1" : "mt-3"
               } ${outgoing ? "opacity-60" : ""} ${
                 mine
-                  ? `self-end ${toneOf(myId)} text-foreground pointer-coarse:translate-x-[var(--pull,0px)]`
-                  : "self-start bg-surface-3"
+                  ? "self-end pointer-coarse:translate-x-[var(--pull,0px)]"
+                  : "self-start"
+              } ${
+                deleted
+                  ? "text-muted inset-ring inset-ring-line"
+                  : mine
+                    ? toneOf(myId)
+                    : "bg-surface-3"
+              } ${
+                // Otherwise a long press selects the text instead.
+                askToDelete
+                  ? "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+                  : ""
               }`}
             >
               {/* With a mouse, beside the bubble on hover. On touch screens, in a column
@@ -154,20 +176,24 @@ export function MessageList({
                 dateTime={sentAt.toISOString()}
                 className={`pointer-events-none absolute text-caption whitespace-nowrap text-muted pointer-fine:top-1/2 pointer-fine:-translate-y-1/2 pointer-fine:opacity-0 pointer-fine:transition-opacity pointer-fine:duration-150 pointer-fine:group-hover:opacity-100 pointer-coarse:left-full pointer-coarse:mt-1 pointer-coarse:transition-[translate] pointer-coarse:duration-200 group-data-pulling/list:transition-none ${
                   mine
-                    ? "pointer-fine:right-full pointer-fine:mr-3 pointer-coarse:ml-4 md:pointer-coarse:ml-10"
+                    ? "pointer-fine:right-full pointer-coarse:ml-4 md:pointer-coarse:ml-10 " +
+                      (askToDelete ? "pointer-fine:mr-10" : "pointer-fine:mr-3")
                     : "pointer-fine:left-full pointer-fine:ml-3 pointer-coarse:translate-x-[var(--pull,0px)]"
                 }`}
               >
                 {timeOf(sentAt)}
               </time>
+              {askToDelete && <DeleteButton onClick={askToDelete} />}
               <span className="sr-only">
                 {mine ? "You" : nameOf(senderId)}, {timeOf(sentAt)}:{" "}
               </span>
-              {text ?? (
-                <span className="italic opacity-70">
-                  This message can&apos;t be unlocked
-                </span>
-              )}
+              {deleted
+                ? "Message deleted"
+                : (text ?? (
+                    <span className="italic opacity-70">
+                      This message can&apos;t be unlocked
+                    </span>
+                  ))}
             </li>
             {lastRead && !outgoing && lastRead.clientId === message.clientId && mine && (
               <li className="self-end pt-1.5 text-caption text-muted motion-safe:animate-appear">

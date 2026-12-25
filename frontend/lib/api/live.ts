@@ -13,6 +13,8 @@ export type MessageRead = {
 export type Typing = { conversation_id: string; user_id: string; typing: boolean };
 type ServerEvents = {
   "message:new": (message: components["schemas"]["MessageOut"]) => void;
+  /** The message as it is now, without its content. */
+  "message:deleted": (message: components["schemas"]["MessageOut"]) => void;
   "message:read": (read: MessageRead) => void;
   typing: (typing: Typing) => void;
 };

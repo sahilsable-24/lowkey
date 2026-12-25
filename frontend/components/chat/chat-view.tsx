@@ -2,7 +2,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import Link from "next/link";
-import { useRef, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { tryAgain } from "@/lib/api/client";
 import {
   avatarIdOf,
@@ -18,6 +18,7 @@ import { Avatar } from "./avatar";
 import { Composer } from "./composer";
 import { useMe } from "./me";
 import { MessageList } from "./message-list";
+import { DeleteDialog } from "./delete-message";
 import { OlderMessages } from "./older-messages";
 import { useReportReading } from "./reading";
 import { TypingBubble } from "./typing";
@@ -78,6 +79,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
 
   const outbox = useOutbox(conversation.id);
   const { send, sendAgain, discard } = useSendMessage(conversation, me);
+  const [deletingId, setDeletingId] = useState<string>();
   const scroller = useRef<HTMLDivElement>(null);
   useReportReading(conversation, data?.messages, scroller);
 
@@ -104,6 +106,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
           outbox={outbox}
           onSendAgain={sendAgain}
           onDiscard={discard}
+          onDelete={setDeletingId}
           myId={me.id}
           readUpTo={readByAll(conversation, me.id)}
           nameOf={nameOf}
@@ -112,6 +115,13 @@ function Messages({ conversation }: { conversation: Conversation }) {
           <OlderMessages conversation={conversation} olderFrom={data.olderFrom} />
         )}
       </div>
+      {deletingId && (
+        <DeleteDialog
+          conversationId={conversation.id}
+          messageId={deletingId}
+          onClose={() => setDeletingId(undefined)}
+        />
+      )}
       <Composer
         conversationId={conversation.id}
         placeholder={`Message ${titleOf(conversation, me.id)}`}

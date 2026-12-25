@@ -55,10 +55,12 @@ class MessageOut(BaseModel):
     sender_id: uuid.UUID | None
     client_id: uuid.UUID
     key_number: int
-    nonce: str
-    ciphertext: str
-    signature: str
+    # None once the message is deleted.
+    nonce: str | None
+    ciphertext: str | None
+    signature: str | None
     created_at: datetime
+    deleted_at: datetime | None
 
 
 class MessagePage(BaseModel):

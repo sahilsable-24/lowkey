@@ -107,14 +107,22 @@ class Message(Base):
     # Chosen by the sender. Makes retries safe, and is covered by the signature.
     client_id: Mapped[uuid.UUID]
     key_number: Mapped[int]
-    nonce: Mapped[str] = mapped_column(String(16))
-    ciphertext: Mapped[str] = mapped_column(Text)
-    signature: Mapped[str] = mapped_column(String(86))
+    # These three are wiped when the message is deleted. The row stays, to show that
+    # there was one.
+    nonce: Mapped[str | None] = mapped_column(String(16))
+    ciphertext: Mapped[str | None] = mapped_column(Text)
+    signature: Mapped[str | None] = mapped_column(String(86))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     __table_args__ = (
+        CheckConstraint(
+            "num_nonnulls(nonce, ciphertext, signature)"
+            " = CASE WHEN deleted_at IS NULL THEN 3 ELSE 0 END",
+            name="ck_messages_deleted_is_empty",
+        ),
         Index("ix_messages_conversation_id_id", "conversation_id", "id"),
         UniqueConstraint(
             "conversation_id", "sender_id", "client_id", name="uq_messages_client_id"

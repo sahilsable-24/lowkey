@@ -407,3 +407,54 @@ async def test_reading_is_told_live_only_to_the_chat_and_only_when_it_moves(
     assert await inboxes[0].wait_for(second) == [first, second]
     assert await inboxes[1].wait_for(elsewhere) == [first, second, elsewhere]
     assert await inboxes[2].wait_for(elsewhere) == [elsewhere]
+
+
+async def test_deleting_wipes_the_message_for_everyone(chat, people, session, listen):
+    await with_key(chat, people)
+    sahil, asha = people["sahil"], people["asha"]
+    body = message()
+    sent = (await sahil.post(f"{chat}/messages", json=body)).json()
+    inboxes = [await listen(who, "message:deleted") for who in (sahil, asha)]
+
+    reply = await sahil.delete(f"{chat}/messages/{sent['id']}")
+
+    assert reply.status_code == 200
+    gone = reply.json()
+    empty = {"nonce": None, "ciphertext": None, "signature": None}
+    assert gone["deleted_at"] is not None
+    assert gone == sent | empty | {"deleted_at": gone["deleted_at"]}
+    for inbox in inboxes:
+        assert await inbox.wait_for(gone) == [gone]
+    assert (await asha.get(f"{chat}/messages")).json()["messages"] == [gone]
+    assert (await asha.get("/conversations")).json()[0]["last_message"] == gone
+    row = (
+        await session.execute(
+            select(Message.nonce, Message.ciphertext, Message.signature)
+        )
+    ).one()
+    assert tuple(row) == (None, None, None)
+
+    # Neither deleting again nor a late retry of sending brings anything back.
+    again = await sahil.delete(f"{chat}/messages/{sent['id']}")
+    retry = await sahil.post(f"{chat}/messages", json=body)
+    assert again.json() == retry.json() == gone
+    last = (await sahil.post(f"{chat}/messages", json=message())).json()
+    last = (await sahil.delete(f"{chat}/messages/{last['id']}")).json()
+    assert await inboxes[1].wait_for(last) == [gone, last]
+
+
+async def test_only_the_writer_can_delete_a_message(chat, people, session):
+    await with_key(chat, people)
+    sahil, asha, stranger = people.values()
+    other = await make_dm(session, sahil, stranger)
+    sent = (await sahil.post(f"{chat}/messages", json=message())).json()
+
+    refused = [
+        await asha.delete(f"{chat}/messages/{sent['id']}"),
+        await stranger.delete(f"{chat}/messages/{sent['id']}"),
+        await sahil.delete(f"{other}/messages/{sent['id']}"),
+        await sahil.delete(f"{chat}/messages/{uuid.uuid4()}"),
+    ]
+
+    assert [r.status_code for r in refused] == [403, 404, 404, 404]
+    assert (await asha.get(f"{chat}/messages")).json()["messages"] == [sent]

@@ -179,7 +179,11 @@ async def test_logging_out_while_connecting_leaves_nothing_open(
     response = await post(client, "/auth/logout", cookies)
 
     assert response.status_code == 204
-    assert await hung_up(await opening)
+    await opening
+    # Ask the server. The test's own client ignores being disconnected if that happens
+    # in the moment before it sees itself as connected.
+    room = realtime.login_room(read_access_token(cookies["access_token"]).login_id)
+    assert not list(sio.manager.get_participants("/", room))
 
 
 async def test_a_failed_connection_does_not_block_logging_out(
