@@ -88,7 +88,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
         ref={scroller}
         role="log"
         aria-label="Messages"
-        className="flex min-h-0 flex-1 flex-col-reverse overflow-x-hidden overflow-y-auto motion-safe:animate-settle"
+        className="flex min-h-0 flex-1 touch-pan-y touch-pinch-zoom flex-col-reverse overflow-x-hidden overflow-y-auto motion-safe:animate-settle"
       >
         {data.messages.length + outbox.length === 0 && (
           <Notice>No messages yet</Notice>

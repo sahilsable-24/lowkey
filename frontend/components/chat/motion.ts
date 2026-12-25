@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 /** Quick start, soft landing. */
 const glide = "cubic-bezier(0.22, 1, 0.36, 1)";
@@ -92,4 +92,55 @@ export function useArrivals(list: RefObject<HTMLElement | null>, keys: string[])
       bubble.animate({ opacity: ["0", getComputedStyle(bubble).opacity] }, 160);
     }
   }, [list, keys]);
+}
+
+/** How far the conversation can be pulled aside, just enough to uncover the times. */
+const furthest = 72;
+
+/**
+ * On touch screens, dragging the conversation to the left uncovers the time of every
+ * message, and letting go covers them again. It only sets "--pull" on the list: my own
+ * messages and the times move by it, and the others stay readable. The browser keeps handling up and down,
+ * because the area around `list` has "touch-action: pan-y".
+ */
+export function usePullForTimes(list: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const element = list.current;
+    const area = element?.parentElement;
+    if (!element || !area) return;
+    let startX: number | undefined;
+
+    function start(event: PointerEvent) {
+      if (event.pointerType !== "touch" || !event.isPrimary) return;
+      startX = event.clientX;
+    }
+    function move(event: PointerEvent) {
+      if (startX === undefined || !event.isPrimary) return;
+      // The first few pixels may still be a tap.
+      const distance = Math.max(0, startX - event.clientX - 8);
+      // Follow the finger directly. Only letting go is animated.
+      element!.dataset.pulling = "";
+      // Follows the finger at first, then gets heavier towards the end.
+      const pull = furthest * (1 - Math.exp(-distance / furthest));
+      element!.style.setProperty("--pull", `${-pull}px`);
+    }
+    /** Also when the browser takes over because the finger went up or down. */
+    function release(event: PointerEvent) {
+      if (startX === undefined || !event.isPrimary) return;
+      startX = undefined;
+      if (!prefersStill()) delete element!.dataset.pulling;
+      element!.style.removeProperty("--pull");
+    }
+
+    area.addEventListener("pointerdown", start);
+    area.addEventListener("pointermove", move);
+    area.addEventListener("pointerup", release);
+    area.addEventListener("pointercancel", release);
+    return () => {
+      area.removeEventListener("pointerdown", start);
+      area.removeEventListener("pointermove", move);
+      area.removeEventListener("pointerup", release);
+      area.removeEventListener("pointercancel", release);
+    };
+  }, [list]);
 }

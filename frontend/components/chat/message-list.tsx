@@ -1,13 +1,15 @@
 import { Fragment, useMemo, useRef } from "react";
 import type { ChatMessage } from "@/lib/api/messages";
 import type { Draft, OutgoingMessage } from "@/lib/api/send-message";
-import { useArrivals } from "./motion";
+import { useArrivals, usePullForTimes } from "./motion";
 
 const hour = 60 * 60 * 1000;
 
+const timeOf = (date: Date) => date.toLocaleTimeString(undefined, { timeStyle: "short" });
+
 /** "Today 7:42 PM", "Yesterday 7:42 PM" or "Mon, Dec 21, 7:42 PM", in the reader's style. */
 function describeTime(date: Date): string {
-  const time = date.toLocaleTimeString(undefined, { timeStyle: "short" });
+  const time = timeOf(date);
   const daysAgo = (days: number) => {
     const day = new Date();
     day.setDate(day.getDate() - days);
@@ -101,6 +103,7 @@ export function MessageList({
     list,
     useMemo(() => (allKeys ? allKeys.split(" ") : []), [allKeys]),
   );
+  usePullForTimes(list);
 
   /** After a quiet hour. */
   const showsTime = (index: number) =>
@@ -111,7 +114,10 @@ export function MessageList({
     !showsTime(index) && everything[index - 1].senderId === everything[index].senderId;
 
   return (
-    <ol ref={list} className="relative flex flex-col px-4 py-6 empty:hidden md:px-10">
+    <ol
+      ref={list}
+      className="group/list relative flex flex-col px-4 py-6 empty:hidden md:px-10"
+    >
       {everything.map((message, index) => {
         const { senderId, sentAt, text, outgoing } = message;
         const mine = senderId === myId;
@@ -125,13 +131,30 @@ export function MessageList({
             <li
               data-key={keyOf(message)}
               data-mine={mine || undefined}
-              className={`max-w-[80%] rounded-bubble px-4 py-2.5 wrap-anywhere whitespace-pre-wrap transition-opacity duration-200 md:max-w-[65%] ${
+              className={`group max-w-[80%] rounded-bubble pointer-fine:relative px-4 py-2.5 wrap-anywhere whitespace-pre-wrap transition-[opacity,translate] duration-200 group-data-pulling/list:transition-none md:max-w-[65%] ${
                 followsOwn(index) ? "mt-1" : "mt-3"
               } ${outgoing ? "opacity-60" : ""} ${
-                mine ? "self-end bg-foreground text-background" : "self-start bg-surface-3"
+                mine
+                  ? "self-end bg-foreground text-background pointer-coarse:translate-x-[var(--pull,0px)]"
+                  : "self-start bg-surface-3"
               }`}
             >
-              <span className="sr-only">{mine ? "You" : nameOf(senderId)}: </span>
+              {/* With a mouse, beside the bubble on hover. On touch screens, in a column
+                  just off the right edge, which is uncovered by dragging. */}
+              <time
+                aria-hidden="true"
+                dateTime={sentAt.toISOString()}
+                className={`pointer-events-none absolute text-caption whitespace-nowrap text-muted pointer-fine:top-1/2 pointer-fine:-translate-y-1/2 pointer-fine:opacity-0 pointer-fine:transition-opacity pointer-fine:duration-150 pointer-fine:group-hover:opacity-100 pointer-coarse:left-full pointer-coarse:mt-1 pointer-coarse:transition-[translate] pointer-coarse:duration-200 group-data-pulling/list:transition-none ${
+                  mine
+                    ? "pointer-fine:right-full pointer-fine:mr-3 pointer-coarse:ml-4 md:pointer-coarse:ml-10"
+                    : "pointer-fine:left-full pointer-fine:ml-3 pointer-coarse:translate-x-[var(--pull,0px)]"
+                }`}
+              >
+                {timeOf(sentAt)}
+              </time>
+              <span className="sr-only">
+                {mine ? "You" : nameOf(senderId)}, {timeOf(sentAt)}:{" "}
+              </span>
               {text ?? (
                 <span className="italic opacity-70">
                   This message can&apos;t be unlocked
