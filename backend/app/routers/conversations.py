@@ -27,8 +27,9 @@ from app.schemas.conversations import (
     NewMessage,
     ReadUpTo,
 )
+from app.services.live_line import send_to_users
 from app.services.members import member_ids
-from app.services.realtime import send_to_users
+from app.services.presence import who_is_online
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
 
@@ -73,13 +74,15 @@ async def list_conversations(
         )
     ).all()
 
-    people = await session.execute(
+    found = await session.execute(
         select(ConversationMember, User, UserKeys)
         .join(User, User.id == ConversationMember.user_id)
         .join(UserKeys, UserKeys.user_id == User.id)
         .where(ConversationMember.conversation_id.in_([c.id for c, _ in rows]))
         .order_by(ConversationMember.joined_at, User.id)
     )
+    people = found.all()
+    online = await who_is_online({person.id for _, person, _ in people})
     members: dict[uuid.UUID, list[Member]] = {}
     for member, person, keys in people:
         members.setdefault(member.conversation_id, []).append(
@@ -92,6 +95,7 @@ async def list_conversations(
                 receive_public=keys.receive_public,
                 sign_public=keys.sign_public,
                 last_read_message_id=member.last_read_message_id,
+                online=person.id in online,
             )
         )
     return [

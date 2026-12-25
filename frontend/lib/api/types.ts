@@ -355,6 +355,8 @@ export interface components {
             sign_public: string;
             /** Last Read Message Id */
             last_read_message_id: string | null;
+            /** Online */
+            online: boolean;
         };
         /** MessageOut */
         MessageOut: {

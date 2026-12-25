@@ -42,6 +42,9 @@ get_settings.cache_clear()
 from app.core.db import SessionLocal, engine  # noqa: E402
 from app.core.redis import redis_client  # noqa: E402
 from app.main import app  # noqa: E402
+from app.services import presence  # noqa: E402
+
+presence.GRACE = 0.05  # seconds, so that tests don't have to wait
 
 assert engine.url.database == TEST_DB, "refusing to run tests outside the test database"
 assert redis_client.connection_pool.connection_kwargs["db"] == TEST_REDIS_DB
@@ -127,3 +130,7 @@ async def connect(server, session):
     yield _connect
     for browser in opened:
         await browser.disconnect()
+    # Let the server finish with them, so nothing runs on into the next test.
+    async with asyncio.timeout(5):
+        while presence._staying or presence._leaving:
+            await asyncio.sleep(0.01)

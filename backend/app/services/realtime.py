@@ -1,24 +1,21 @@
-"""The live connection: how messages reach people without them asking."""
+"""The live connection: who may connect, and when a connection ends."""
 
 import asyncio
 import logging
 import uuid
-from collections.abc import Iterable
 from datetime import UTC, datetime
 from http.cookies import CookieError, SimpleCookie
 
 import socketio
-from pydantic import BaseModel
 from socketio.exceptions import ConnectionRefusedError
 
 from app.core.db import SessionLocal
-from app.services import refresh_tokens
+from app.services import presence, refresh_tokens
+from app.services.live_line import sio, user_room
 from app.services.security import ACCESS_COOKIE, AccessToken, read_access_token
 
 logger = logging.getLogger("lowkey")
 
-# By default it refuses other websites, so they can't connect using someone's login.
-sio = socketio.AsyncServer(async_mode="asgi")
 realtime_app = socketio.ASGIApp(sio, socketio_path="socket.io")
 
 # Seconds to wait for a connection that is still being set up.
@@ -30,20 +27,6 @@ _timers: dict[str, asyncio.Task] = {}
 
 def login_room(login_id: uuid.UUID) -> str:
     return f"login:{login_id}"
-
-
-def user_room(user_id: uuid.UUID) -> str:
-    return f"user:{user_id}"
-
-
-async def send_to_users(
-    user_ids: Iterable[uuid.UUID], event: str, data: BaseModel
-) -> None:
-    """Reach every connected device of these people. Others simply miss it."""
-    rooms = [user_room(user_id) for user_id in user_ids]
-    # An empty list would mean everyone.
-    if rooms:
-        await sio.emit(event, data.model_dump(mode="json"), to=rooms)
 
 
 async def hang_up(login_id: uuid.UUID) -> None:
@@ -113,10 +96,12 @@ async def _set_up(sid: str, access: AccessToken) -> None:
     await sio.save_session(sid, {"user_id": access.user_id})
     await sio.enter_room(sid, user_room(access.user_id))
     _timers[sid] = asyncio.create_task(_hang_up_at(sid, access.expires_at))
+    presence.arrived(sid, access.user_id)
 
 
 @sio.event
 async def disconnect(sid: str, reason: str) -> None:
+    presence.left(sid)
     timer = _timers.pop(sid, None)
     if timer:
         timer.cancel()

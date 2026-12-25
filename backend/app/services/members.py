@@ -17,3 +17,21 @@ async def member_ids(
         )
     )
     return members.all()
+
+
+async def contact_ids(
+    session: AsyncSession, user_id: uuid.UUID
+) -> Sequence[uuid.UUID]:
+    """Everyone who shares a chat with this person."""
+    mine = select(ConversationMember.conversation_id).where(
+        ConversationMember.user_id == user_id
+    )
+    others = await session.scalars(
+        select(ConversationMember.user_id)
+        .where(
+            ConversationMember.conversation_id.in_(mine),
+            ConversationMember.user_id != user_id,
+        )
+        .distinct()
+    )
+    return others.all()

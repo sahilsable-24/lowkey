@@ -4,8 +4,8 @@ import time
 
 from app.core.db import SessionLocal
 from app.schemas.conversations import Typing, TypingSignal
+from app.services.live_line import send_to_users, sio
 from app.services.members import member_ids
-from app.services.realtime import send_to_users, sio
 
 # Per connection. Someone typing normally sends about one every 2 to 3 seconds.
 SIGNALS = 20

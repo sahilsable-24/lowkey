@@ -96,6 +96,13 @@ class Typing(TypingSignal):
     user_id: uuid.UUID
 
 
+class Presence(BaseModel):
+    """Sent live when someone I share a chat with comes online or leaves."""
+
+    user_id: uuid.UUID
+    online: bool
+
+
 class Member(BaseModel):
     id: uuid.UUID
     username: str
@@ -106,6 +113,7 @@ class Member(BaseModel):
     sign_public: str
     # Everything up to this message has been read. None if nothing has.
     last_read_message_id: uuid.UUID | None
+    online: bool
 
 
 class ConversationOut(BaseModel):

@@ -72,7 +72,9 @@ async def test_the_fallback_without_websockets_needs_a_login_too(client):
     assert refused.startswith("44") and "Please log in" in refused
     await register(client, "sahil")
     await log_in(client, "sahil")
-    assert (await open_connection()).startswith('40{"sid"')
+    accepted = await open_connection()
+    assert accepted.startswith('40{"sid"')
+    await sio.disconnect(json.loads(accepted[2:])["sid"])
 
 
 async def hung_up(browser):
