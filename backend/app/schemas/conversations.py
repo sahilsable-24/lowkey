@@ -69,6 +69,18 @@ class MessagePage(BaseModel):
     next_before: uuid.UUID | None
 
 
+class ReadUpTo(BaseModel):
+    message_id: uuid.UUID
+
+
+class MessageRead(BaseModel):
+    """Sent live: this person has read everything up to this message."""
+
+    conversation_id: uuid.UUID
+    user_id: uuid.UUID
+    message_id: uuid.UUID
+
+
 class Member(BaseModel):
     id: uuid.UUID
     username: str
@@ -77,6 +89,8 @@ class Member(BaseModel):
     role: str
     receive_public: str
     sign_public: str
+    # Everything up to this message has been read. None if nothing has.
+    last_read_message_id: uuid.UUID | None
 
 
 class ConversationOut(BaseModel):

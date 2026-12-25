@@ -1,8 +1,9 @@
 import uuid
+from collections.abc import Sequence
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, select, true
+from sqlalchemy import func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
@@ -21,9 +22,11 @@ from app.schemas.conversations import (
     Member,
     MessageOut,
     MessagePage,
+    MessageRead,
     MyConversationKey,
     NewConversationKey,
     NewMessage,
+    ReadUpTo,
 )
 from app.services.realtime import send_to_users
 
@@ -88,6 +91,7 @@ async def list_conversations(
                 role=member.role,
                 receive_public=keys.receive_public,
                 sign_public=keys.sign_public,
+                last_read_message_id=member.last_read_message_id,
             )
         )
     return [
@@ -137,11 +141,7 @@ async def add_conversation_key(
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This chat already has a newer key."
         )
-    members = await session.scalars(
-        select(ConversationMember.user_id).where(
-            ConversationMember.conversation_id == conversation_id
-        )
-    )
+    members = await _member_ids(session, conversation_id)
     if sorted(copy.user_id for copy in data.copies) != sorted(members):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A chat key needs one copy for each member."
@@ -210,12 +210,7 @@ async def send_message(
             )
         )
     # Looked up for every message, so people who left stop receiving at once.
-    members = await session.scalars(
-        select(ConversationMember.user_id).where(
-            ConversationMember.conversation_id == conversation_id
-        )
-    )
-    member_ids = members.all()
+    member_ids = await _member_ids(session, conversation_id)
     await session.commit()
 
     saved = MessageOut.model_validate(message)
@@ -223,6 +218,52 @@ async def send_message(
         # The sender is included, for their other devices.
         await send_to_users(member_ids, "message:new", saved)
     return saved
+
+
+@router.put("/{conversation_id}/read", status_code=status.HTTP_204_NO_CONTENT)
+async def mark_read(
+    conversation_id: MyConversation,
+    data: ReadUpTo,
+    user: CurrentUser,
+    session: SessionDep,
+) -> None:
+    """Remember that I have read everything up to this message, and tell the chat live.
+
+    It only moves forward, so a slower device can't make read messages unread again.
+    """
+    message = await session.get(Message, data.message_id)
+    if message is None or message.conversation_id != conversation_id:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Message not found.")
+    last_read = ConversationMember.last_read_message_id
+    moved = await session.scalar(
+        update(ConversationMember)
+        .where(
+            ConversationMember.conversation_id == conversation_id,
+            ConversationMember.user_id == user.id,
+            or_(last_read.is_(None), last_read < message.id),
+        )
+        .values(last_read_message_id=message.id)
+        .returning(ConversationMember.user_id)
+    )
+    member_ids = await _member_ids(session, conversation_id)
+    await session.commit()
+    if moved is not None:
+        # Me too, for my other devices.
+        read = MessageRead(
+            conversation_id=conversation_id, user_id=user.id, message_id=message.id
+        )
+        await send_to_users(member_ids, "message:read", read)
+
+
+async def _member_ids(
+    session: SessionDep, conversation_id: uuid.UUID
+) -> Sequence[uuid.UUID]:
+    members = await session.scalars(
+        select(ConversationMember.user_id).where(
+            ConversationMember.conversation_id == conversation_id
+        )
+    )
+    return members.all()
 
 
 async def _latest_key_number(session: SessionDep, conversation_id: uuid.UUID) -> int:

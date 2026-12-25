@@ -236,10 +236,10 @@ async def test_conversation_list(session, people):
 class Inbox:
     """Collects what arrives on one live connection."""
 
-    def __init__(self, connection):
+    def __init__(self, connection, event):
         self.messages = []
         self._arrived = asyncio.Condition()
-        connection.on("message:new", self._add)
+        connection.on(event, self._add)
 
     async def _add(self, data):
         async with self._arrived:
@@ -255,8 +255,8 @@ class Inbox:
 
 @pytest.fixture
 def listen(connect):
-    async def _listen(browser):
-        return Inbox(await connect(browser.cookies["access_token"]))
+    async def _listen(browser, event="message:new"):
+        return Inbox(await connect(browser.cookies["access_token"]), event)
 
     return _listen
 
@@ -332,3 +332,78 @@ async def test_retries_and_refused_messages_are_not_delivered(chat, people, list
     last = (await sahil.post(f"{chat}/messages", json=message())).json()
 
     assert await inbox.wait_for(last) == [first, last]
+
+
+async def read_by(browser, chat):
+    """How far each member has read, as this person sees it."""
+    listed = (await browser.get("/conversations")).json()
+    members = next(c for c in listed if chat.endswith(c["id"]))["members"]
+    return {m["username"]: m["last_read_message_id"] for m in members}
+
+
+async def test_reading_is_remembered_and_only_moves_forward(chat, people):
+    await with_key(chat, people)
+    sahil, asha = people["sahil"], people["asha"]
+    first, second = [
+        (await sahil.post(f"{chat}/messages", json=message())).json()["id"]
+        for _ in range(2)
+    ]
+    assert await read_by(sahil, chat) == {"sahil": None, "asha": None}
+
+    # The last one is a slower device, reporting an older message late.
+    for message_id in (first, second, first):
+        body = {"message_id": message_id}
+        assert (await asha.put(f"{chat}/read", json=body)).status_code == 204
+    assert await read_by(sahil, chat) == {"sahil": None, "asha": second}
+
+
+async def test_reading_needs_a_message_from_a_chat_of_mine(
+    chat, people, session, client
+):
+    await with_key(chat, people)
+    sahil, asha, stranger = people["sahil"], people["asha"], people["stranger"]
+    sent = (await sahil.post(f"{chat}/messages", json=message())).json()["id"]
+    other_chat = await make_dm(session, asha, stranger)
+
+    async def status(browser, where, message_id):
+        body = {"message_id": message_id}
+        return (await browser.put(f"{where}/read", json=body)).status_code
+
+    assert await status(stranger, chat, sent) == 404
+    assert await status(client, chat, sent) == 401
+    assert await status(asha, other_chat, sent) == 404
+    assert await status(asha, chat, str(uuid.uuid4())) == 404
+    assert await read_by(asha, chat) == {"sahil": None, "asha": None}
+
+
+async def test_reading_is_told_live_only_to_the_chat_and_only_when_it_moves(
+    chat, people, session, listen
+):
+    await with_key(chat, people)
+    sahil, asha, stranger = people.values()
+    other = await make_dm(session, asha, stranger)
+    await asha.post(f"{other}/keys", json=new_key(asha, stranger))
+    sent = [
+        (await asha.post(f"{where}/messages", json=message())).json()["id"]
+        for where in (chat, chat, other)
+    ]
+    inboxes = [await listen(who, "message:read") for who in (sahil, asha, stranger)]
+
+    async def read(who, where, message_id):
+        body = {"message_id": message_id}
+        assert (await who.put(f"{where}/read", json=body)).status_code == 204
+        return {
+            "conversation_id": where.split("/")[-1],
+            "user_id": who.user_id,
+            "message_id": message_id,
+        }
+
+    first = await read(sahil, chat, sent[0])
+    await read(sahil, chat, sent[0])
+    second = await read(sahil, chat, sent[1])
+    await read(sahil, chat, sent[0])
+    elsewhere = await read(stranger, other, sent[2])
+
+    assert await inboxes[0].wait_for(second) == [first, second]
+    assert await inboxes[1].wait_for(elsewhere) == [first, second, elsewhere]
+    assert await inboxes[2].wait_for(elsewhere) == [elsewhere]

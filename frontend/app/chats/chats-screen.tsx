@@ -10,6 +10,7 @@ import { useLeaveWarning, useSameAccount } from "@/components/chat/session-guard
 import { api, tryAgain } from "@/lib/api/client";
 import { openLiveConnection } from "@/lib/api/live";
 import { catchUp, receiveMessage } from "@/lib/api/messages";
+import { receiveRead } from "@/lib/api/reading";
 import { hasUnsent } from "@/lib/api/send-message";
 import { clearDeviceKeys, loadDeviceKeys } from "@/lib/crypto/device-keys";
 
@@ -61,6 +62,7 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
     live.socket.on("message:new", (message) =>
       receiveMessage(queryClient, message, me),
     );
+    live.socket.on("message:read", (read) => receiveRead(queryClient, read));
     return live.close;
   }, [me, router, queryClient]);
 

@@ -185,9 +185,33 @@ export interface paths {
         put?: never;
         /**
          * Send Message
-         * @description Save a locked message. Sending the same `client_id` again changes nothing.
+         * @description Save a locked message and deliver it live to everyone in the chat.
+         *
+         *     Sending the same `client_id` again changes nothing.
          */
         post: operations["send_message_conversations__conversation_id__messages_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/conversations/{conversation_id}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Mark Read
+         * @description Remember that I have read everything up to this message, and tell the chat live.
+         *
+         *     It only moves forward, so a slower device can't make read messages unread again.
+         */
+        put: operations["mark_read_conversations__conversation_id__read_put"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -307,6 +331,8 @@ export interface components {
             receive_public: string;
             /** Sign Public */
             sign_public: string;
+            /** Last Read Message Id */
+            last_read_message_id: string | null;
         };
         /** MessageOut */
         MessageOut: {
@@ -409,6 +435,14 @@ export interface components {
             ciphertext: string;
             /** Signature */
             signature: string;
+        };
+        /** ReadUpTo */
+        ReadUpTo: {
+            /**
+             * Message Id
+             * Format: uuid
+             */
+            message_id: string;
         };
         /** RegisterRequest */
         RegisterRequest: {
@@ -865,6 +899,41 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["MessageOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    mark_read_conversations__conversation_id__read_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                conversation_id: string;
+            };
+            cookie?: {
+                access_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReadUpTo"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

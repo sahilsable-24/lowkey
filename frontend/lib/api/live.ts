@@ -5,8 +5,14 @@ import { renewLogin } from "./client";
 import type { components } from "./types";
 
 // Not part of the generated API types: keep in step with the backend's events.
+export type MessageRead = {
+  conversation_id: string;
+  user_id: string;
+  message_id: string;
+};
 type ServerEvents = {
   "message:new": (message: components["schemas"]["MessageOut"]) => void;
+  "message:read": (read: MessageRead) => void;
 };
 export type LiveConnection = Socket<ServerEvents, Record<string, never>>;
 

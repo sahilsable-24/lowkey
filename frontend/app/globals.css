@@ -13,7 +13,7 @@
   /* Only for what is new: unread dots and badges. */
   --color-accent: #0a6cff;
 
-  /* Avatars. Each person keeps one. */
+  /* Each person keeps one, for their avatar and the messages they write. */
   --color-tone-moss: #4f5b3a;
   --color-tone-clay: #7a4a3c;
   --color-tone-slate: #3f5570;

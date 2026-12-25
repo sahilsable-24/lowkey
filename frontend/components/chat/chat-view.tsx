@@ -12,12 +12,14 @@ import {
   type Conversation,
 } from "@/lib/api/conversations";
 import { messagesQuery } from "@/lib/api/messages";
+import { readByAll } from "@/lib/api/reading";
 import { useOutbox, useSendMessage } from "@/lib/api/send-message";
 import { Avatar } from "./avatar";
 import { Composer } from "./composer";
 import { useMe } from "./me";
 import { MessageList } from "./message-list";
 import { OlderMessages } from "./older-messages";
+import { useReportReading } from "./reading";
 
 function Notice({ children, alert }: { children: ReactNode; alert?: boolean }) {
   return (
@@ -76,6 +78,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
   const outbox = useOutbox(conversation.id);
   const { send, sendAgain, discard } = useSendMessage(conversation, me);
   const scroller = useRef<HTMLDivElement>(null);
+  useReportReading(conversation, data?.messages, scroller);
 
   if (!data) return isError ? <Notice alert>{tryAgain}</Notice> : null;
   const nameOf = (id: string | null) =>
@@ -100,6 +103,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
           onSendAgain={sendAgain}
           onDiscard={discard}
           myId={me.id}
+          readUpTo={readByAll(conversation, me.id)}
           nameOf={nameOf}
         />
         {data.olderFrom && (

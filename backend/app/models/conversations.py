@@ -54,6 +54,9 @@ class ConversationMember(Base):
     )
     role: Mapped[str] = mapped_column(String(8), server_default="member")
     muted: Mapped[bool] = mapped_column(server_default=text("false"))
+    # Everything up to here has been read. Not a foreign key: ids sort by time, so the
+    # place in the chat stays right even if that message is gone.
+    last_read_message_id: Mapped[uuid.UUID | None]
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

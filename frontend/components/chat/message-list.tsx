@@ -2,6 +2,7 @@ import { Fragment, useMemo, useRef } from "react";
 import type { ChatMessage } from "@/lib/api/messages";
 import type { Draft, OutgoingMessage } from "@/lib/api/send-message";
 import { useArrivals, usePullForTimes } from "./motion";
+import { toneOf } from "./tone";
 
 const hour = 60 * 60 * 1000;
 
@@ -75,6 +76,7 @@ export function MessageList({
   onSendAgain,
   onDiscard,
   myId,
+  readUpTo,
   nameOf,
 }: {
   messages: ChatMessage[];
@@ -82,6 +84,8 @@ export function MessageList({
   onSendAgain: (draft: Draft) => void;
   onDiscard: (draft: Draft) => void;
   myId: string;
+  /** Everyone else has read up to this message id. */
+  readUpTo: string;
   nameOf: (userId: string | null) => string;
 }) {
   // The live line can bring my own message back before the sending request finishes.
@@ -104,6 +108,10 @@ export function MessageList({
     useMemo(() => (allKeys ? allKeys.split(" ") : []), [allKeys]),
   );
   usePullForTimes(list);
+
+  // "Read" sits under my newest message that was read, until someone answers it.
+  const answered = messages.findLastIndex(({ senderId }) => senderId !== myId);
+  const lastRead = messages.slice(answered + 1).findLast(({ id }) => id <= readUpTo);
 
   /** After a quiet hour. */
   const showsTime = (index: number) =>
@@ -135,7 +143,7 @@ export function MessageList({
                 followsOwn(index) ? "mt-1" : "mt-3"
               } ${outgoing ? "opacity-60" : ""} ${
                 mine
-                  ? "self-end bg-foreground text-background pointer-coarse:translate-x-[var(--pull,0px)]"
+                  ? `self-end ${toneOf(myId)} text-foreground pointer-coarse:translate-x-[var(--pull,0px)]`
                   : "self-start bg-surface-3"
               }`}
             >
@@ -161,6 +169,11 @@ export function MessageList({
                 </span>
               )}
             </li>
+            {lastRead && !outgoing && lastRead.clientId === message.clientId && mine && (
+              <li className="self-end pt-1.5 text-caption text-muted motion-safe:animate-appear">
+                Read
+              </li>
+            )}
             {outgoing && (
               <li className="flex flex-col pt-1.5 empty:hidden">
                 <OutgoingStatus
