@@ -35,6 +35,7 @@ LOGIN_ACCOUNT_TOTAL = Limit("login-account-total", 50, 60 * 60)
 LOGIN_ADDRESS = Limit("login-address", 20, 15 * 60)
 LOGIN_PARAMETERS_ADDRESS = Limit("login-parameters-address", 60, 15 * 60)
 REGISTER_ADDRESS = Limit("register-address", 10, 60 * 60)
+FRIEND_REQUEST = Limit("friend-request", 20, 60 * 60)
 
 
 def client_address(request: Request) -> str:

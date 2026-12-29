@@ -5,7 +5,7 @@ from fastapi import FastAPI
 
 from app.core.config import get_settings
 from app.core.redis import redis_client
-from app.routers import auth, conversations, users
+from app.routers import auth, conversations, friends, users
 
 # Loading it is what makes the live connection listen for typing.
 from app.services import typing_signal  # noqa: F401
@@ -26,6 +26,7 @@ app = FastAPI(title="Lowkey API", lifespan=lifespan)
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(conversations.router)
+app.include_router(friends.router)
 app.mount("/socket.io", realtime_app)
 
 @app.get("/health")

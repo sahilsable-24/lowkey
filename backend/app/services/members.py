@@ -7,6 +7,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models import ConversationMember
 
 
+def dm_key(one: uuid.UUID, other: uuid.UUID) -> str:
+    """The same for two people whoever comes first. See `Conversation.dm_key`."""
+    return ":".join(sorted([str(one), str(other)]))
+
+
 async def member_ids(
     session: AsyncSession, conversation_id: uuid.UUID
 ) -> Sequence[uuid.UUID]:
