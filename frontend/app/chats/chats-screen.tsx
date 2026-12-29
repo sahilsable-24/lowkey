@@ -3,12 +3,12 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
+import { AddMenu } from "@/components/chat/add-menu";
 import { Avatar } from "@/components/chat/avatar";
 import { ConversationList } from "@/components/chat/conversation-list";
 import { MeContext, type Me } from "@/components/chat/me";
 import { useLeaveWarning, useSameAccount } from "@/components/chat/session-guards";
 import { TypingContext } from "@/components/chat/typing";
-import { AddFriendButton } from "@/components/friends/add-friend";
 import { RequestsLink } from "@/components/friends/requests-link";
 import { api, tryAgain } from "@/lib/api/client";
 import { refreshFriends } from "@/lib/api/friend-requests";
@@ -120,7 +120,7 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
           >
             <div className="flex items-center justify-between px-2 pt-7 pb-5 max-md:px-0">
               <h1 className="text-title">Messages</h1>
-              {me && <AddFriendButton />}
+              {me && <AddMenu />}
             </div>
             <nav aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto">
               {me && (

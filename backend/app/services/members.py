@@ -1,10 +1,10 @@
 import uuid
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import ConversationMember
+from app.models import Conversation, ConversationMember
 
 
 def dm_key(one: uuid.UUID, other: uuid.UUID) -> str:
@@ -31,6 +31,23 @@ async def member_ids(
         )
     )
     return members.all()
+
+
+async def friends_among(
+    session: AsyncSession, me: uuid.UUID, people: Iterable[uuid.UUID]
+) -> set[uuid.UUID]:
+    """Those I have a chat between two with. Only sharing a group is not enough."""
+    people = set(people) - {me}
+    # The chat stays when someone deletes their account, but then they aren't in it.
+    found = await session.scalars(
+        select(ConversationMember.user_id)
+        .join(Conversation, Conversation.id == ConversationMember.conversation_id)
+        .where(
+            Conversation.dm_key.in_([dm_key(me, one) for one in people]),
+            ConversationMember.user_id.in_(people),
+        )
+    )
+    return set(found)
 
 
 async def contact_ids(

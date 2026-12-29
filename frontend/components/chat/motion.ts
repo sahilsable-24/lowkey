@@ -131,6 +131,38 @@ export function useMeeting(greeting: RefObject<HTMLElement | null>) {
   }, [greeting]);
 }
 
+/** Moves something to its own place from where it was on the screen, turning on the way. */
+export function flyFrom(element: HTMLElement | null, from: DOMRect, delay = 0) {
+  if (!element || prefersStill()) return;
+  const to = element.getBoundingClientRect();
+  const x = from.x + from.width / 2 - (to.x + to.width / 2);
+  const y = from.y + from.height / 2 - (to.y + to.height / 2);
+  // "translate" and "rotate" work on top of the element's own "transform".
+  element.animate(
+    [
+      { translate: `${x}px ${y}px`, rotate: "-24deg" },
+      { translate: "0 0", rotate: "0deg" },
+    ],
+    { duration: 520, delay, fill: "backwards", easing: "cubic-bezier(0.3, 1.25, 0.5, 1)" },
+  );
+}
+
+/** A finished key ring turns, like a key in a lock. Resolves when it is done. */
+export async function turnRing(ring: HTMLElement | null) {
+  if (!ring || prefersStill()) return;
+  const turning = ring.animate(
+    [
+      { transform: "none", easing: "ease-in-out" },
+      { transform: "rotate(-16deg)", offset: 0.25, easing: "ease-in-out" },
+      { transform: "rotate(90deg) scale(1.04)", offset: 0.8, easing: "ease-out" },
+      { transform: "rotate(90deg)" },
+    ],
+    { duration: 680, fill: "forwards" },
+  );
+  // Cancelled when the box is closed meanwhile, which is fine too.
+  await turning.finished.catch(() => {});
+}
+
 /** The hand waves while the greeting fades out. Resolves when it can be removed. */
 export async function waveGoodbye(greeting: HTMLElement | null, hand: Element | null) {
   if (!greeting || !hand || prefersStill()) return;

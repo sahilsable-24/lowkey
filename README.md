@@ -10,7 +10,7 @@ Status: in development.
 backend/                 The server: accounts, messages and the database
   app/
     main.py              Starts everything
-    routers/             What the website can ask for: sign-up, login, chats, friends
+    routers/             What the website can ask for: sign-up, login, chats, friends, groups
     services/            How it works behind the scenes: login passes, limits, live messages
     models/              The database tables
     schemas/             The exact shape of what goes in and out
@@ -21,6 +21,7 @@ backend/                 The server: accounts, messages and the database
     accounts/            Sign-up, login, logout, limits
     chat/                Messages and the live connection
     friends/             Friend requests and blocking
+    groups/              Groups
 
 frontend/                The website
   app/                   The pages; each folder is a web address
@@ -32,6 +33,7 @@ frontend/                The website
     auth/                Password checklist, recovery key
     chat/                Chat list, open chat, message box, avatars
     friends/             Friend requests and blocking
+    groups/              Creating a group, and its key ring
     brand/               Logo and "keep it lowkey"
   lib/
     api/                 Talking to the server

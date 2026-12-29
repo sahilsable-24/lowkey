@@ -4,10 +4,8 @@ import { useQuery } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import { tryAgain } from "@/lib/api/client";
 import {
-  avatarIdOf,
   conversationsQuery,
   friendIn,
-  lastFromOthers,
   isTampered,
   titleOf,
   type Conversation,
@@ -17,8 +15,8 @@ import { isSomeoneHere } from "@/lib/api/presence";
 import { readByAll } from "@/lib/api/reading";
 import { useOutbox, useSendMessage } from "@/lib/api/send-message";
 import { BlockButton } from "../friends/block-person";
-import { Avatar } from "./avatar";
 import { BackLink } from "./back-link";
+import { ChatAvatar } from "./chat-avatar";
 import { Composer } from "./composer";
 import { useMe } from "./me";
 import { MessageList } from "./message-list";
@@ -52,12 +50,7 @@ function Header({ conversation }: { conversation?: Conversation }) {
       {conversation && title && (
         <>
           <div className="relative flex min-w-0 items-center gap-3">
-            <Avatar
-              id={avatarIdOf(conversation, me.id)}
-              name={title}
-              size="small"
-              turnOn={lastFromOthers(conversation, me.id)}
-            />
+            <ChatAvatar conversation={conversation} size="small" />
             <div className="min-w-0">
               {friend ? (
                 <FriendName key={friend.id} friend={friend} />

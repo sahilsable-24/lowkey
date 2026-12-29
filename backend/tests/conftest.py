@@ -5,6 +5,7 @@ With `pytest -n 4` each parallel worker gets its own pair.
 
 import asyncio
 import os
+import uuid
 from pathlib import Path
 
 import asyncpg
@@ -43,6 +44,7 @@ from app.core.db import SessionLocal, engine  # noqa: E402
 from app.core.redis import redis_client  # noqa: E402
 from app.main import app  # noqa: E402
 from app.services import presence  # noqa: E402
+from tests.helpers import log_in, register  # noqa: E402
 
 presence.GRACE = 0.05  # seconds, so that tests don't have to wait
 
@@ -94,6 +96,22 @@ async def client(session):
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
         yield c
+
+
+@pytest.fixture
+async def people(client):
+    """Three logged-in people, each with their own browser."""
+    browsers = []
+    for name in ("sahil", "Asha", "ravi"):
+        browser = httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://test"
+        )
+        browser.user_id = uuid.UUID((await register(browser, name))["id"])
+        await log_in(browser, name)
+        browsers.append(browser)
+    yield browsers
+    for browser in browsers:
+        await browser.aclose()
 
 
 @pytest.fixture(scope="session")
