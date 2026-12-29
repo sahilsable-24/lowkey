@@ -29,7 +29,7 @@ export function ConversationList() {
     ) : null;
   }
   if (data.length === 0) {
-    return <p className="px-2 text-label text-muted">No chats yet.</p>;
+    return <p className="px-2 text-label text-muted max-md:px-0">No chats yet.</p>;
   }
   return (
     <ul className="flex flex-col gap-1.5">

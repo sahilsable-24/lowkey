@@ -1,7 +1,6 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import Link from "next/link";
 import { useRef, useState, type ReactNode } from "react";
 import { tryAgain } from "@/lib/api/client";
 import {
@@ -16,10 +15,12 @@ import { isSomeoneHere } from "@/lib/api/presence";
 import { readByAll } from "@/lib/api/reading";
 import { useOutbox, useSendMessage } from "@/lib/api/send-message";
 import { Avatar } from "./avatar";
+import { BackLink } from "./back-link";
 import { Composer } from "./composer";
 import { useMe } from "./me";
 import { MessageList } from "./message-list";
 import { DeleteDialog } from "./delete-message";
+import { NewChat } from "./new-chat";
 import { OlderMessages } from "./older-messages";
 import { useReportReading } from "./reading";
 import { TypingBubble } from "./typing";
@@ -41,25 +42,7 @@ function Header({ conversation }: { conversation?: Conversation }) {
   const here = conversation !== undefined && isSomeoneHere(conversation, me.id);
   return (
     <header className="flex h-20 shrink-0 items-center gap-3 border-b border-divider px-4 md:px-10">
-      <Link
-        href="/chats"
-        aria-label="Back to messages"
-        className="-ml-3 flex size-11 shrink-0 items-center justify-center md:hidden"
-      >
-        <svg
-          width="12"
-          height="20"
-          viewBox="0 0 12 20"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2.5"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          aria-hidden="true"
-        >
-          <path d="M10 2 2 10l8 8" />
-        </svg>
-      </Link>
+      <BackLink />
       {conversation && title && (
         <>
           <Avatar
@@ -93,6 +76,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
   const outbox = useOutbox(conversation.id);
   const { send, sendAgain, discard } = useSendMessage(conversation, me);
   const [deletingId, setDeletingId] = useState<string>();
+  const [waving, setWaving] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
   useReportReading(conversation, data?.messages, scroller);
 
@@ -100,6 +84,8 @@ function Messages({ conversation }: { conversation: Conversation }) {
   const nameOf = (id: string | null) =>
     conversation.members.find((member) => member.id === id)?.display_name ??
     "Deleted account";
+  const isEmpty = data.messages.length + outbox.length === 0;
+  const isBetweenTwo = conversation.type === "dm" && conversation.members.length === 2;
   return (
     <>
       {/* Reversed, so the browser starts at the bottom and stays there. */}
@@ -107,12 +93,10 @@ function Messages({ conversation }: { conversation: Conversation }) {
         ref={scroller}
         role="log"
         aria-label="Messages"
-        className="flex min-h-0 flex-1 touch-pan-y touch-pinch-zoom flex-col-reverse overflow-x-hidden overflow-y-auto motion-safe:animate-settle"
+        className="relative flex min-h-0 flex-1 touch-pan-y touch-pinch-zoom flex-col-reverse overflow-x-hidden overflow-y-auto motion-safe:animate-settle"
       >
         <TypingBubble conversation={conversation} />
-        {data.messages.length + outbox.length === 0 && (
-          <Notice>No messages yet</Notice>
-        )}
+        {isEmpty && !isBetweenTwo && <Notice>No messages yet</Notice>}
         {/* Always here, so that even the first message is animated. */}
         <MessageList
           messages={data.messages}
@@ -124,6 +108,17 @@ function Messages({ conversation }: { conversation: Conversation }) {
           readUpTo={readByAll(conversation, me.id)}
           nameOf={nameOf}
         />
+        {/* After the list, so that it sits above the wave that was just sent. */}
+        {isBetweenTwo && (isEmpty || waving) && (
+          <NewChat
+            conversation={conversation}
+            onWave={() => {
+              setWaving(true);
+              send("👋");
+            }}
+            onGone={() => setWaving(false)}
+          />
+        )}
         {data.olderFrom && (
           <OlderMessages conversation={conversation} olderFrom={data.olderFrom} />
         )}
@@ -150,14 +145,17 @@ function Messages({ conversation }: { conversation: Conversation }) {
 }
 
 export function ChatView({ conversationId }: { conversationId: string }) {
-  const { data, isError } = useQuery(conversationsQuery);
+  const { data, isError, isFetching } = useQuery(conversationsQuery);
   const conversation = data?.find((one) => one.id === conversationId);
 
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <Header conversation={conversation} />
       {conversation && <Messages key={conversation.id} conversation={conversation} />}
-      {data && !conversation && <Notice>This chat isn&apos;t available.</Notice>}
+      {/* A chat that was just added may still be on its way. */}
+      {data && !conversation && !isFetching && (
+        <Notice>This chat isn&apos;t available.</Notice>
+      )}
       {!data && isError && <Notice alert>{tryAgain}</Notice>}
     </div>
   );

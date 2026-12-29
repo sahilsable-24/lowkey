@@ -20,6 +20,8 @@ type ServerEvents = {
   typing: (typing: Typing) => void;
   /** Someone I share a chat with came or left. */
   presence: (presence: Presence) => void;
+  /** My requests or chats changed. Fetch them again. */
+  "friends:changed": () => void;
 };
 type BrowserEvents = {
   typing: (signal: Omit<Typing, "user_id">) => void;

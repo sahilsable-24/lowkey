@@ -3,6 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
 import { deleteMessage } from "@/lib/api/delete-message";
 
 /** Beside my own bubble on hover. On touch screens only screen readers find it. */
@@ -63,14 +64,7 @@ export function DeleteDialog({
   onClose: () => void;
 }) {
   const client = useQueryClient();
-  const dialog = useRef<HTMLDialogElement>(null);
   const [state, setState] = useState<"asking" | "deleting" | "failed">("asking");
-
-  useEffect(() => {
-    const element = dialog.current;
-    element?.showModal();
-    return () => element?.close();
-  }, []);
 
   async function confirm() {
     setState("deleting");
@@ -83,22 +77,11 @@ export function DeleteDialog({
   }
 
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="delete-title"
-      aria-describedby="delete-text"
-      onCancel={(event) => {
-        event.preventDefault();
-        onClose();
-      }}
-      className="m-auto w-[calc(100%-2rem)] max-w-90 rounded-card bg-surface-1 p-6 text-foreground backdrop:bg-black/70 motion-safe:animate-settle"
+    <Dialog
+      title="Delete this message?"
+      text="It will be gone for everyone in this chat. You can't undo this."
+      onClose={onClose}
     >
-      <h2 id="delete-title" className="text-heading">
-        Delete this message?
-      </h2>
-      <p id="delete-text" className="pt-2 text-label text-muted">
-        It will be gone for everyone in this chat. You can&apos;t undo this.
-      </p>
       {state === "failed" && (
         <p role="alert" className="pt-3 text-label text-danger">
           It wasn&apos;t deleted. Check your connection and try again.
@@ -112,6 +95,6 @@ export function DeleteDialog({
           {state === "deleting" ? "Deleting" : "Delete"}
         </Button>
       </div>
-    </dialog>
+    </Dialog>
   );
 }

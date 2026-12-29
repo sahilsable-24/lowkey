@@ -24,7 +24,7 @@ class FriendRequest(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
-    # Kept so the same person can't keep asking. Never tell the sender.
+    # Kept so the same person can't keep asking for a while. Never tell the sender.
     declined_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # The sender cancelled it after it was declined. To them it is gone.
     hidden_from_sender: Mapped[bool] = mapped_column(server_default=text("false"))

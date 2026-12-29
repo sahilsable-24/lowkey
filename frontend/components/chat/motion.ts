@@ -45,6 +45,89 @@ export function flyAway(arrow: Element | null) {
 }
 
 /**
+ * Two new friends meet: their avatars come in from both sides, bump, and turn like keys
+ * that open the same lock. Then the words appear. Parts are marked with `data-meet`.
+ */
+export function useMeeting(greeting: RefObject<HTMLElement | null>) {
+  useLayoutEffect(() => {
+    const element = greeting.current;
+    if (!element || prefersStill()) return;
+    const parts = (name: string) =>
+      element.querySelectorAll<HTMLElement>(`[data-meet="${name}"]`);
+    const running: Animation[] = [];
+    // "backwards" keeps each part in its first position until its turn comes.
+    const play = (part: Element, frames: Keyframe[], duration: number, delay = 0) =>
+      running.push(part.animate(frames, { duration, delay, fill: "backwards" }));
+
+    for (const [name, side] of [
+      ["left", -1],
+      ["right", 1],
+    ] as const) {
+      for (const avatar of parts(name)) {
+        play(
+          avatar,
+          [
+            { transform: `translateX(${side * 130}px)`, opacity: 0, easing: "ease-in" },
+            // Touching: the gap between them is 6px.
+            { transform: `translateX(${side * -3}px)`, opacity: 1, offset: 0.55 },
+            { transform: `translateX(${side * 9}px)`, offset: 0.76, easing: "ease-in-out" },
+            { transform: "none" },
+          ],
+          700,
+        );
+        // On the avatar itself, so that it doesn't replace the movement above.
+        play(
+          avatar.firstElementChild!,
+          [
+            { transform: "none", easing: "ease-in-out" },
+            { transform: `rotate(${side * 16}deg) scale(1.08)`, easing: "ease-in-out" },
+            { transform: `rotate(${side * -7}deg) scale(1.04)`, easing: "ease-in-out" },
+            { transform: "none" },
+          ],
+          560,
+          640,
+        );
+      }
+    }
+    parts("after").forEach((part, index) =>
+      play(
+        part,
+        [
+          { opacity: 0, transform: "translateY(10px)", easing: glide },
+          { opacity: 1, transform: "none" },
+        ],
+        400,
+        950 + index * 130,
+      ),
+    );
+    return () => running.forEach((animation) => animation.cancel());
+  }, [greeting]);
+}
+
+/** The hand waves while the greeting fades out. Resolves when it can be removed. */
+export async function waveGoodbye(greeting: HTMLElement | null, hand: Element | null) {
+  if (!greeting || !hand || prefersStill()) return;
+  // Out of the way of the message that appears below, without moving itself.
+  const { offsetTop } = greeting;
+  Object.assign(greeting.style, {
+    position: "absolute",
+    insetInline: "0",
+    top: `${offsetTop}px`,
+    margin: "0",
+  });
+  hand.animate(
+    { transform: [0, 22, -12, 22, -8, 0].map((angle) => `rotate(${angle}deg)`) },
+    { duration: 650, easing: "ease-in-out" },
+  );
+  const fading = greeting.animate(
+    { opacity: ["1", "0"] },
+    { duration: 220, delay: 560, fill: "forwards", easing: "ease-out" },
+  );
+  // Cancelled when the chat is closed meanwhile, which is fine too.
+  await fading.finished.catch(() => {});
+}
+
+/**
  * Animates messages that are added to an open chat: the conversation glides up to make
  * room, and the new bubble springs out of its writer's side. Older messages loaded above
  * don't move. `keys` are the messages in order, and each row has its key as `data-key`.

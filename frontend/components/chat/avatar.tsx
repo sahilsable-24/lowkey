@@ -7,6 +7,7 @@ import { toneOf } from "./tone";
 const sizes = {
   small: "size-10 rounded-[11px] text-body",
   medium: "size-12 rounded-[13px] text-heading",
+  large: "size-20 rounded-[22px] text-title",
 };
 
 /**

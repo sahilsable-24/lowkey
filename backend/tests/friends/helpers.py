@@ -1,3 +1,10 @@
+from datetime import timedelta
+
+from sqlalchemy import update
+
+from app.models import FriendRequest
+
+
 async def ask(browser, username):
     return await browser.post("/friend-requests", json={"username": username})
 
@@ -29,3 +36,15 @@ async def cancel(browser, request_id):
 async def decline_all(browser):
     for request in (await lists(browser))["received"]:
         assert (await decline(browser, request["id"])).status_code == 204
+
+
+async def days_pass(session, days):
+    """Moves every request, and when it was declined, into the past."""
+    ago = timedelta(days=days)
+    await session.execute(
+        update(FriendRequest).values(
+            created_at=FriendRequest.created_at - ago,
+            declined_at=FriendRequest.declined_at - ago,
+        )
+    )
+    await session.commit()

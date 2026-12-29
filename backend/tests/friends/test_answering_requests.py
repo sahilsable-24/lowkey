@@ -3,7 +3,15 @@ import uuid
 
 import pytest
 
-from tests.friends.helpers import accept, ask, cancel, decline, decline_all, lists
+from tests.friends.helpers import (
+    accept,
+    ask,
+    cancel,
+    days_pass,
+    decline,
+    decline_all,
+    lists,
+)
 
 NOTHING = {"received": [], "sent": []}
 
@@ -111,3 +119,41 @@ async def test_declining_and_cancelling_at_the_same_moment(people):
         assert cancelled.status_code == 204
         assert declined.status_code in (204, 404)
         assert await lists(sahil) == await lists(asha) == NOTHING
+
+
+@pytest.mark.parametrize("cancels_first", [False, True])
+async def test_a_decline_lasts_seven_days(session, people, cancels_first):
+    sahil, asha, _ = people
+    await ask(sahil, "asha")
+    await decline_all(asha)
+
+    async def ask_again():
+        if cancels_first:
+            [request] = (await lists(sahil))["sent"]
+            assert (await cancel(sahil, request["id"])).status_code == 204
+        before = (await lists(sahil))["sent"]
+        answer = await ask(sahil, "asha")
+        assert answer.status_code == 200
+        if not cancels_first:
+            # Coming back looks exactly like having waited all along.
+            assert [answer.json()] == before
+        assert (await lists(sahil))["sent"] == [answer.json()]
+        return len((await lists(asha))["received"])
+
+    await days_pass(session, 6)
+    assert await ask_again() == 0
+    # Asking in the meantime doesn't start the seven days again.
+    await days_pass(session, 1)
+    assert await ask_again() == 1
+
+    # And it can be answered, or declined for another seven days.
+    await decline_all(asha)
+    assert await ask_again() == 0
+
+
+async def test_a_declined_request_does_not_come_back_by_itself(session, people):
+    sahil, asha, _ = people
+    await ask(sahil, "asha")
+    await decline_all(asha)
+    await days_pass(session, 30)
+    assert (await lists(asha))["received"] == []

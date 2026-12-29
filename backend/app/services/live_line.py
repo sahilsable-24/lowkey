@@ -60,10 +60,11 @@ def user_room(user_id: uuid.UUID) -> str:
 
 
 async def send_to_users(
-    user_ids: Iterable[uuid.UUID], event: str, data: BaseModel
+    user_ids: Iterable[uuid.UUID], event: str, data: BaseModel | None = None
 ) -> None:
     """Reach every connected device of these people. Others simply miss it."""
     rooms = [user_room(user_id) for user_id in user_ids]
     # An empty list would mean everyone.
     if rooms:
-        await sio.emit(event, data.model_dump(mode="json"), to=rooms)
+        content = data.model_dump(mode="json") if data else None
+        await sio.emit(event, content, to=rooms)

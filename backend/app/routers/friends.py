@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, func, or_, select, update
@@ -14,15 +15,28 @@ from app.schemas.friends import (
     NewFriendRequest,
 )
 from app.services import rate_limit
+from app.services.live_line import send_to_users
 from app.services.members import dm_key
 
 router = APIRouter(prefix="/friend-requests", tags=["friends"])
+
+# Declining means "not now": for this long, asking again doesn't reach the person.
+DECLINE_LASTS = timedelta(days=7)
 
 
 async def _one_at_a_time(session: AsyncSession, pair: str) -> None:
     """Between the same two people. Lasts until the transaction ends."""
     lock = func.pg_advisory_xact_lock(func.hashtextextended(pair, 0))
     await session.execute(select(lock))
+
+
+async def _nudge(*user_ids: uuid.UUID) -> None:
+    """Tell their devices to fetch their requests and chats again. Carries no details.
+
+    Never nudge someone about a request of theirs that was declined, except for what
+    they did themselves: it would give the decline away.
+    """
+    await send_to_users(user_ids, "friends:changed")
 
 
 def _seen_with(request: FriendRequest, other: User) -> FriendRequestOut:
@@ -105,22 +119,42 @@ async def send_request(
         await session.delete(request)
         await session.flush()
         request = None
-    declined_at = None
+    declined_at = request.declined_at if request else None
+    if declined_at and datetime.now(UTC) - declined_at >= DECLINE_LASTS:
+        declined_at = None
+    comes_back = None
     if request and request.hidden_from_sender:
-        # To me this is a new request, so it needs a new id and time. It stays declined.
-        declined_at = request.declined_at
+        # To me this is a new request, so it needs a new id and time. It stays declined
+        # until the time is up.
         await session.delete(request)
         await session.flush()
         request = None
-    if request is None:
+    is_new = request is None
+    if is_new:
         request = FriendRequest(
             from_user_id=user.id, to_user_id=other.id, declined_at=declined_at
         )
         session.add(request)
         await session.flush()
+    elif request.declined_at and declined_at is None:
+        # Keeps its id and time, as if it had been waiting all along. If I'm cancelling
+        # it on another device right now, that wins.
+        comes_back = await session.scalar(
+            update(FriendRequest)
+            .where(
+                FriendRequest.id == request.id,
+                FriendRequest.hidden_from_sender.is_(False),
+            )
+            .values(declined_at=None)
+            .returning(FriendRequest.id)
+        )
     # Declined or not, the sender gets the same answer.
     answer = _seen_with(request, other)
     await session.commit()
+    if is_new:
+        await _nudge(user.id, *([other.id] if declined_at is None else []))
+    elif comes_back:
+        await _nudge(other.id)
     return answer
 
 
@@ -158,6 +192,7 @@ async def accept_request(
     )
     answer = AcceptedRequest(conversation_id=chat.id)
     await session.commit()
+    await _nudge(sender_id, user.id)
     return answer
 
 
@@ -175,6 +210,7 @@ async def decline_request(
     if declined is None:
         raise _gone()
     await session.commit()
+    await _nudge(user.id)
 
 
 @router.delete("/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -183,14 +219,14 @@ async def cancel_request(
 ) -> None:
     """Take back a request I sent."""
     mine = (FriendRequest.id == request_id, FriendRequest.from_user_id == user.id)
-    cancelled = await session.scalar(
+    receiver_id = await session.scalar(
         delete(FriendRequest)
         .where(*mine, FriendRequest.declined_at.is_(None))
-        .returning(FriendRequest.id)
+        .returning(FriendRequest.to_user_id)
     )
-    if cancelled is None:
+    if receiver_id is None:
         # A declined one is only hidden, or I could ask again and again.
-        cancelled = await session.scalar(
+        hidden = await session.scalar(
             update(FriendRequest)
             .where(
                 *mine,
@@ -200,6 +236,7 @@ async def cancel_request(
             .values(hidden_from_sender=True)
             .returning(FriendRequest.id)
         )
-    if cancelled is None:
-        raise _gone()
+        if hidden is None:
+            raise _gone()
     await session.commit()
+    await _nudge(user.id, *([receiver_id] if receiver_id else []))

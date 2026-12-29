@@ -28,9 +28,10 @@ frontend/                The website
     chats/               The chat screen, after logging in
     globals.css          Colours and text styles
   components/
-    ui/                  Buttons and text boxes
+    ui/                  Buttons, text boxes and pop-up boxes
     auth/                Password checklist, recovery key
     chat/                Chat list, open chat, message box, avatars
+    friends/             Friend requests
     brand/               Logo and "keep it lowkey"
   lib/
     api/                 Talking to the server

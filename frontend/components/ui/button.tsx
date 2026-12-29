@@ -6,22 +6,29 @@ const variants = {
   secondary: "bg-surface-2 text-foreground hover:bg-surface-3",
 };
 
-type Variant = keyof typeof variants;
+const sizes = {
+  normal: "h-13 px-7 text-body",
+  small: "h-11 px-5 text-label",
+};
 
-function styles(variant: Variant, className: string) {
-  return `inline-flex h-13 cursor-pointer items-center justify-center rounded-full px-7 text-body font-medium transition duration-150 motion-safe:active:scale-[0.98] disabled:pointer-events-none disabled:bg-surface-2 disabled:text-muted ${variants[variant]} ${className}`;
+type Variant = keyof typeof variants;
+type Size = keyof typeof sizes;
+
+function styles(variant: Variant, className: string, size: Size = "normal") {
+  return `inline-flex cursor-pointer items-center justify-center rounded-full font-medium transition duration-150 motion-safe:active:scale-[0.98] disabled:pointer-events-none disabled:bg-surface-2 disabled:text-muted ${sizes[size]} ${variants[variant]} ${className}`;
 }
 
 export function Button({
   variant = "primary",
+  size,
   type = "button",
   className = "",
   ...props
-}: ComponentProps<"button"> & { variant?: Variant }) {
+}: ComponentProps<"button"> & { variant?: Variant; size?: Size }) {
   return (
     <button
       type={type}
-      className={styles(variant, className)}
+      className={styles(variant, className, size)}
       {...props}
     />
   );

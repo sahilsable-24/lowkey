@@ -1,16 +1,19 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useParams, useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { Avatar } from "@/components/chat/avatar";
 import { ConversationList } from "@/components/chat/conversation-list";
 import { MeContext, type Me } from "@/components/chat/me";
 import { useLeaveWarning, useSameAccount } from "@/components/chat/session-guards";
 import { TypingContext } from "@/components/chat/typing";
+import { AddFriendButton } from "@/components/friends/add-friend";
+import { RequestsLink } from "@/components/friends/requests-link";
 import { api, tryAgain } from "@/lib/api/client";
+import { friendRequestsQuery, refreshFriends } from "@/lib/api/friend-requests";
 import { openLiveConnection } from "@/lib/api/live";
-import { catchUp, receiveDeleted, receiveMessage } from "@/lib/api/messages";
+import { catchUp, receiveDeleted, receiveMessage, refresh } from "@/lib/api/messages";
 import { followPresence } from "@/lib/api/presence";
 import { receiveRead } from "@/lib/api/reading";
 import { hasUnsent } from "@/lib/api/send-message";
@@ -20,7 +23,8 @@ import { clearDeviceKeys, loadDeviceKeys } from "@/lib/crypto/device-keys";
 export function ChatsScreen({ children }: { children: ReactNode }) {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const chatIsOpen = useParams<{ id?: string }>().id !== undefined;
+  // A chat or the requests, beside the list.
+  const pageIsOpen = usePathname() !== "/chats";
   const [me, setMe] = useState<Me>();
   const [typingBoard] = useState(() => new TypingBoard());
   const [error, setError] = useState<string>();
@@ -62,7 +66,11 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
       router.replace("/login");
     });
     // Whatever was sent while disconnected never arrives here, so fetch on every connect.
-    live.socket.on("connect", () => catchUp(queryClient));
+    live.socket.on("connect", () => {
+      catchUp(queryClient);
+      void refresh(queryClient, friendRequestsQuery.queryKey);
+    });
+    live.socket.on("friends:changed", () => void refreshFriends(queryClient));
     live.socket.on("message:new", (message) => {
       if (message.sender_id) {
         const { conversation_id, sender_id: user_id } = message;
@@ -108,11 +116,19 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
       <TypingContext value={typingBoard}>
         <div className="flex h-dvh">
           <div
-            className={`${chatIsOpen ? "max-md:hidden" : ""} flex w-full flex-col px-5 md:w-90 md:shrink-0 md:border-r md:border-divider md:bg-surface-1 md:px-4`}
+            className={`${pageIsOpen ? "max-md:hidden" : ""} flex w-full flex-col px-5 md:w-90 md:shrink-0 md:border-r md:border-divider md:bg-surface-1 md:px-4`}
           >
-            <h1 className="px-2 pt-8 pb-6 text-title max-md:px-0">Messages</h1>
+            <div className="flex items-center justify-between px-2 pt-7 pb-5 max-md:px-0">
+              <h1 className="text-title">Messages</h1>
+              {me && <AddFriendButton />}
+            </div>
             <nav aria-label="Chats" className="min-h-0 flex-1 overflow-y-auto">
-              {me && <ConversationList />}
+              {me && (
+                <>
+                  <RequestsLink />
+                  <ConversationList />
+                </>
+              )}
             </nav>
             {error && (
               <p role="alert" className="px-2 pt-3 text-label text-danger">
@@ -142,7 +158,7 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
               </div>
             )}
           </div>
-          <main className={`${chatIsOpen ? "" : "max-md:hidden"} flex min-w-0 flex-1`}>
+          <main className={`${pageIsOpen ? "" : "max-md:hidden"} flex min-w-0 flex-1`}>
             {me
               ? children
               : error && (
