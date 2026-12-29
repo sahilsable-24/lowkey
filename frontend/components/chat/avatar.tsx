@@ -5,6 +5,7 @@ import { useKeyTurn } from "./motion";
 import { toneOf } from "./tone";
 
 const sizes = {
+  tiny: "size-7 rounded-[8px] text-caption",
   small: "size-10 rounded-[11px] text-body",
   medium: "size-12 rounded-[13px] text-heading",
   large: "size-20 rounded-[22px] text-title",

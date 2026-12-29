@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { Conversation } from "@/lib/api/conversations";
 import type { TypingBoard } from "@/lib/api/typing";
+import { Avatar } from "./avatar";
 
 export const TypingContext = createContext<TypingBoard | undefined>(undefined);
 
@@ -18,15 +19,13 @@ function useBoard(): TypingBoard {
   return board;
 }
 
-/** The names of the people typing in this chat. */
-export function useWhoIsTyping(conversation: Conversation): string[] {
+/** The people typing in this chat. */
+export function useWhoIsTyping(conversation: Conversation): Conversation["members"] {
   const board = useBoard();
   const typing = useSyncExternalStore(board.subscribe, board.current, board.current);
-  return conversation.members
-    .filter(({ id }) =>
-      typing.some((one) => one.conversation_id === conversation.id && one.user_id === id),
-    )
-    .map((member) => member.display_name);
+  return conversation.members.filter(({ id }) =>
+    typing.some((one) => one.conversation_id === conversation.id && one.user_id === id),
+  );
 }
 
 const repeatEvery = 2500;
@@ -66,7 +65,9 @@ const delays = ["", "[animation-delay:160ms]", "[animation-delay:320ms]"];
 
 /** A bubble with three breathing dots. It makes room for itself, and closes again. */
 export function TypingBubble({ conversation }: { conversation: Conversation }) {
-  const active = useWhoIsTyping(conversation).length > 0;
+  const [writer] = useWhoIsTyping(conversation);
+  const active = writer !== undefined;
+  const isGroup = conversation.type === "group";
   return (
     <div
       aria-hidden="true"
@@ -74,9 +75,14 @@ export function TypingBubble({ conversation }: { conversation: Conversation }) {
         active ? "-mt-3 mb-6 grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0"
       }`}
     >
-      <div className="min-h-0 overflow-hidden">
+      <div className="relative min-h-0 overflow-hidden">
+        {isGroup && writer && (
+          <span key={writer.id} className="absolute top-2 left-0 motion-safe:animate-appear">
+            <Avatar id={writer.id} name={writer.display_name} size="tiny" />
+          </span>
+        )}
         <div
-          className={`flex h-11 w-fit origin-bottom-left items-center gap-1.5 rounded-bubble bg-surface-3 px-4 transition-transform duration-300 ease-out motion-reduce:transition-none ${
+          className={`flex h-11 w-fit origin-bottom-left items-center gap-1.5 rounded-bubble bg-surface-3 px-4 transition-transform duration-300 ease-out motion-reduce:transition-none ${isGroup ? "ml-10" : ""} ${
             active ? "scale-100" : "scale-75"
           }`}
         >

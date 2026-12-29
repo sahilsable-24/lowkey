@@ -39,7 +39,8 @@ export function LastActive({ sentAt }: { sentAt: string }) {
 export function Preview({ conversation }: { conversation: Conversation }) {
   const typing = useWhoIsTyping(conversation);
   if (typing.length === 0) return <LastMessage conversation={conversation} />;
-  return <TypingText names={conversation.type === "dm" ? undefined : typing.join(", ")} />;
+  const names = typing.map((one) => one.display_name).join(", ");
+  return <TypingText names={conversation.type === "dm" ? undefined : names} />;
 }
 
 /** The last message of a chat, unlocked here in the browser. */

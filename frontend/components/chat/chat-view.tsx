@@ -125,6 +125,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
           myId={me.id}
           readUpTo={readByAll(conversation, me.id)}
           nameOf={nameOf}
+          isGroup={conversation.type === "group"}
         />
         {/* After the list, so that it sits above the wave that was just sent. */}
         {isBetweenTwo && canSend && (isEmpty || waving) && (

@@ -1,6 +1,7 @@
 import { Fragment, useMemo, useRef } from "react";
 import type { ChatMessage } from "@/lib/api/messages";
 import type { Draft, OutgoingMessage } from "@/lib/api/send-message";
+import { Avatar } from "./avatar";
 import { DeleteButton, useHold } from "./delete-message";
 import { useArrivals, usePullForTimes } from "./motion";
 import { toneOf } from "./tone";
@@ -80,6 +81,7 @@ export function MessageList({
   myId,
   readUpTo,
   nameOf,
+  isGroup,
 }: {
   messages: ChatMessage[];
   outbox: OutgoingMessage[];
@@ -91,6 +93,8 @@ export function MessageList({
   /** Everyone else has read up to this message id. */
   readUpTo: string;
   nameOf: (userId: string | null) => string;
+  /** Shows who wrote what. Between two people that is clear. */
+  isGroup: boolean;
 }) {
   // The live line can bring my own message back before the sending request finishes.
   const arrived = new Set(messages.map(({ clientId }) => clientId));
@@ -138,6 +142,8 @@ export function MessageList({
       {everything.map((message, index) => {
         const { id, senderId, sentAt, text, deleted, outgoing } = message;
         const mine = senderId === myId;
+        // Once for all messages in a row from the same person.
+        const showsWriter = isGroup && !mine && !followsOwn(index);
         const askToDelete = mine && id && !deleted ? () => onDelete(id) : undefined;
         return (
           <Fragment key={keyOf(message)}>
@@ -146,16 +152,29 @@ export function MessageList({
                 <time dateTime={sentAt.toISOString()}>{describeTime(sentAt)}</time>
               </li>
             )}
+            {showsWriter && (
+              // Screen readers hear the name with every message instead.
+              <li
+                aria-hidden="true"
+                className="relative mt-4 ml-10 max-w-[80%] self-start pb-1 text-caption text-muted motion-safe:animate-appear md:max-w-[65%]"
+              >
+                <span className="block truncate">{nameOf(senderId)}</span>
+                {/* Beside the first bubble, so it stays put when more follow. */}
+                <span className="absolute top-full -left-10 mt-2">
+                  <Avatar id={senderId ?? "0"} name={nameOf(senderId)} size="tiny" />
+                </span>
+              </li>
+            )}
             <li
               data-key={keyOf(message)}
               data-mine={mine || undefined}
               {...(askToDelete && hold(askToDelete))}
               className={`group max-w-[80%] rounded-bubble pointer-fine:relative px-4 py-2.5 wrap-anywhere whitespace-pre-wrap transition-[opacity,translate,background-color] duration-200 group-data-pulling/list:transition-none md:max-w-[65%] ${
-                followsOwn(index) ? "mt-1" : "mt-3"
+                followsOwn(index) ? "mt-1" : showsWriter ? "" : "mt-3"
               } ${outgoing ? "opacity-60" : ""} ${
                 mine
                   ? "self-end pointer-coarse:translate-x-[var(--pull,0px)]"
-                  : "self-start"
+                  : `self-start ${isGroup ? "ml-10" : ""}`
               } ${
                 deleted
                   ? "text-muted inset-ring inset-ring-line"
