@@ -7,11 +7,12 @@ from app.models.conversations import (
     ConversationMember,
     Message,
 )
-from app.models.friends import FriendRequest
+from app.models.friends import Block, FriendRequest
 from app.models.users import RefreshToken, User, UserKeys
 
 __all__ = [
     "Base",
+    "Block",
     "Conversation",
     "ConversationKey",
     "ConversationMember",

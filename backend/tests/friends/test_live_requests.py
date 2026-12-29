@@ -5,7 +5,15 @@ import asyncio
 import pytest
 
 from app.services.live_line import sio, user_room
-from tests.friends.helpers import accept, ask, cancel, days_pass, decline, decline_all
+from tests.friends.helpers import (
+    accept,
+    ask,
+    block,
+    cancel,
+    days_pass,
+    decline,
+    decline_all,
+)
 
 
 @pytest.fixture
@@ -106,3 +114,18 @@ async def test_attempts_that_fail_reach_nobody(people, nudged):
     ):
         assert (await attempt).is_client_error
     assert await nudged() == []
+
+
+async def test_a_blocked_person_reaches_nobody(session, people, nudged):
+    sahil, asha, _ = people
+    request = (await ask(sahil, "asha")).json()["id"]
+    await nudged()
+    await block(asha, sahil.user_id)
+    assert await nudged() == ["asha"]
+    await days_pass(session, 8)
+    await ask(sahil, "asha")
+    assert await nudged() == []
+    await cancel(sahil, request)
+    await ask(sahil, "asha")
+    # His own devices only.
+    assert await nudged() == ["sahil", "sahil"]

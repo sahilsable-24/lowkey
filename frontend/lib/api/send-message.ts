@@ -34,6 +34,15 @@ export function hasUnsent(client: QueryClient): boolean {
   return client.getMutationCache().getAll().some(({ state }) => isUnsent(state));
 }
 
+/** Forgets what is still unsent in a chat. */
+export function dropUnsent(client: QueryClient, conversationId: string) {
+  const outbox = client.getMutationCache();
+  outbox
+    .findAll({ mutationKey: outboxKey(conversationId) })
+    .filter(({ state }) => isUnsent(state))
+    .forEach((unsent) => outbox.remove(unsent));
+}
+
 const sendMutation = (conversation: Conversation, me: Me) =>
   mutationOptions({
     mutationKey: outboxKey(conversation.id),

@@ -48,3 +48,17 @@ async def days_pass(session, days):
         )
     )
     await session.commit()
+
+
+async def block(browser, user_id):
+    return await browser.put(f"/blocks/{user_id}")
+
+
+async def unblock(browser, user_id):
+    return await browser.delete(f"/blocks/{user_id}")
+
+
+async def make_friends(sender, receiver, receiver_name):
+    """Gives the id of their chat."""
+    request = (await ask(sender, receiver_name)).json()["id"]
+    return (await accept(receiver, request)).json()["conversation_id"]

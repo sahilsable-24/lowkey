@@ -68,3 +68,12 @@ async def send_to_users(
     if rooms:
         content = data.model_dump(mode="json") if data else None
         await sio.emit(event, content, to=rooms)
+
+
+async def nudge_friends(*user_ids: uuid.UUID) -> None:
+    """Tell their devices to fetch their requests and chats again. Carries no details.
+
+    Never nudge someone about a request of theirs that was declined, except for what
+    they did themselves: it would give the decline away.
+    """
+    await send_to_users(user_ids, "friends:changed")

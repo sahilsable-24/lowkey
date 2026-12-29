@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import delete, func, or_, select, update
-from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import SessionDep
 from app.dependencies import CurrentUser
@@ -15,28 +14,14 @@ from app.schemas.friends import (
     NewFriendRequest,
 )
 from app.services import rate_limit
-from app.services.live_line import send_to_users
-from app.services.members import dm_key
+from app.services.blocking import blocks_around
+from app.services.live_line import nudge_friends
+from app.services.members import dm_key, one_at_a_time
 
 router = APIRouter(prefix="/friend-requests", tags=["friends"])
 
 # Declining means "not now": for this long, asking again doesn't reach the person.
 DECLINE_LASTS = timedelta(days=7)
-
-
-async def _one_at_a_time(session: AsyncSession, pair: str) -> None:
-    """Between the same two people. Lasts until the transaction ends."""
-    lock = func.pg_advisory_xact_lock(func.hashtextextended(pair, 0))
-    await session.execute(select(lock))
-
-
-async def _nudge(*user_ids: uuid.UUID) -> None:
-    """Tell their devices to fetch their requests and chats again. Carries no details.
-
-    Never nudge someone about a request of theirs that was declined, except for what
-    they did themselves: it would give the decline away.
-    """
-    await send_to_users(user_ids, "friends:changed")
 
 
 def _seen_with(request: FriendRequest, other: User) -> FriendRequestOut:
@@ -94,7 +79,13 @@ async def send_request(
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "That's your own username.")
 
     pair = dm_key(user.id, other.id)
-    await _one_at_a_time(session, pair)
+    await one_at_a_time(session, pair)
+    blocked_by_me, blocked_me = await blocks_around(session, user.id)
+    if other.id in blocked_by_me:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"You blocked {other.username}. Unblock them first.",
+        )
     if await session.scalar(select(Conversation.id).where(Conversation.dm_key == pair)):
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"You already have a chat with {other.username}."
@@ -120,7 +111,10 @@ async def send_request(
         await session.flush()
         request = None
     declined_at = request.declined_at if request else None
-    if declined_at and datetime.now(UTC) - declined_at >= DECLINE_LASTS:
+    if other.id in blocked_me:
+        # Counts as declined from the start, and time doesn't change that.
+        declined_at = declined_at or datetime.now(UTC)
+    elif declined_at and datetime.now(UTC) - declined_at >= DECLINE_LASTS:
         declined_at = None
     comes_back = None
     if request and request.hidden_from_sender:
@@ -152,9 +146,9 @@ async def send_request(
     answer = _seen_with(request, other)
     await session.commit()
     if is_new:
-        await _nudge(user.id, *([other.id] if declined_at is None else []))
+        await nudge_friends(user.id, *([other.id] if declined_at is None else []))
     elif comes_back:
-        await _nudge(other.id)
+        await nudge_friends(other.id)
     return answer
 
 
@@ -168,21 +162,23 @@ async def accept_request(
     request_id: uuid.UUID, user: CurrentUser, session: SessionDep
 ) -> AcceptedRequest:
     """Say yes to a request I received. A chat takes its place."""
-    # Removing it first means that only one of two simultaneous answers can win.
-    sender_id = await session.scalar(
-        delete(FriendRequest)
-        .where(
-            FriendRequest.id == request_id,
-            FriendRequest.to_user_id == user.id,
-            FriendRequest.declined_at.is_(None),
-        )
-        .returning(FriendRequest.from_user_id)
+    waiting = (
+        FriendRequest.id == request_id,
+        FriendRequest.to_user_id == user.id,
+        FriendRequest.declined_at.is_(None),
     )
+    sender_id = await session.scalar(select(FriendRequest.from_user_id).where(*waiting))
     if sender_id is None:
         raise _gone()
     pair = dm_key(user.id, sender_id)
     # Or the sender asking again right now could leave a request beside the chat.
-    await _one_at_a_time(session, pair)
+    await one_at_a_time(session, pair)
+    # It may have been answered while we waited. Only one answer can remove it.
+    removed = await session.scalar(
+        delete(FriendRequest).where(*waiting).returning(FriendRequest.id)
+    )
+    if removed is None:
+        raise _gone()
     chat = Conversation(type="dm", dm_key=pair, created_by=sender_id)
     session.add(chat)
     await session.flush()
@@ -192,7 +188,7 @@ async def accept_request(
     )
     answer = AcceptedRequest(conversation_id=chat.id)
     await session.commit()
-    await _nudge(sender_id, user.id)
+    await nudge_friends(sender_id, user.id)
     return answer
 
 
@@ -210,7 +206,7 @@ async def decline_request(
     if declined is None:
         raise _gone()
     await session.commit()
-    await _nudge(user.id)
+    await nudge_friends(user.id)
 
 
 @router.delete("/{request_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -239,4 +235,4 @@ async def cancel_request(
         if hidden is None:
             raise _gone()
     await session.commit()
-    await _nudge(user.id, *([receiver_id] if receiver_id else []))
+    await nudge_friends(user.id, *([receiver_id] if receiver_id else []))

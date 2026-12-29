@@ -27,6 +27,7 @@ from app.schemas.conversations import (
     NewMessage,
     ReadUpTo,
 )
+from app.services.blocking import blocks_around, is_closed
 from app.services.live_line import send_to_users
 from app.services.members import member_ids
 from app.services.presence import who_is_online
@@ -52,7 +53,8 @@ MyConversation = Annotated[uuid.UUID, Depends(get_my_conversation)]
 async def list_conversations(
     user: CurrentUser, session: SessionDep
 ) -> list[ConversationOut]:
-    """My conversations, most recently active first."""
+    """My conversations, most recently active first. Without people I blocked."""
+    by_me, of_me = await blocks_around(session, user.id)
     latest = aliased(
         Message,
         select(Message)
@@ -95,9 +97,16 @@ async def list_conversations(
                 receive_public=keys.receive_public,
                 sign_public=keys.sign_public,
                 last_read_message_id=member.last_read_message_id,
-                online=person.id in online,
+                online=person.id in online - by_me - of_me,
             )
         )
+
+    def is_with(conversation: Conversation, people: set[uuid.UUID]) -> bool:
+        """Only for chats between two people."""
+        return conversation.type == "dm" and any(
+            member.id in people for member in members[conversation.id]
+        )
+
     return [
         ConversationOut(
             id=conversation.id,
@@ -106,8 +115,10 @@ async def list_conversations(
             created_at=conversation.created_at,
             members=members[conversation.id],
             last_message=message and MessageOut.model_validate(message),
+            can_send=not is_with(conversation, of_me),
         )
         for conversation, message in rows
+        if not is_with(conversation, by_me)
     ]
 
 
@@ -205,6 +216,12 @@ async def send_message(
         .returning(Message)
     )
     is_new = message is not None
+    # One that was saved before the block can still be asked for again.
+    if is_new and await is_closed(session, conversation_id):
+        await session.rollback()
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN, "You can't send messages here right now."
+        )
     if message is None:
         message = await session.scalar(
             select(Message).where(
@@ -283,7 +300,8 @@ async def mark_read(
         .values(last_read_message_id=message.id)
         .returning(ConversationMember.user_id)
     )
-    everyone = await member_ids(session, conversation_id)
+    closed = await is_closed(session, conversation_id)
+    everyone = [user.id] if closed else await member_ids(session, conversation_id)
     await session.commit()
     if moved is not None:
         # Me too, for my other devices.

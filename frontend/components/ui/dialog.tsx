@@ -37,7 +37,7 @@ export function Dialog({
       }}
       className="m-auto w-[calc(100%-2rem)] max-w-90 rounded-card bg-surface-1 p-6 text-foreground backdrop:bg-black/70 motion-safe:animate-settle"
     >
-      <h2 id={`${id}-title`} className="text-heading">
+      <h2 id={`${id}-title`} className="text-heading wrap-anywhere">
         {title}
       </h2>
       <p id={`${id}-text`} className="pt-2 text-label text-muted">

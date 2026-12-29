@@ -1,6 +1,7 @@
 // Friend requests: the two lists, and answering them.
 
 import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import { blockedQuery } from "./blocks";
 import { api } from "./client";
 import { conversationsQuery } from "./conversations";
 import { refresh } from "./messages";
@@ -18,11 +19,12 @@ export const friendRequestsQuery = queryOptions({
   },
 });
 
-/** Call when requests may have changed, which can also mean that a chat was added. */
+/** Call when requests or blocks may have changed. Chats come and go with them. */
 export async function refreshFriends(client: QueryClient) {
   await Promise.all([
     refresh(client, friendRequestsQuery.queryKey),
     refresh(client, conversationsQuery.queryKey),
+    refresh(client, blockedQuery.queryKey),
   ]);
 }
 

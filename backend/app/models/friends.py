@@ -44,3 +44,25 @@ class FriendRequest(Base):
             unique=True,
         ),
     )
+
+
+class Block(Base):
+    """One person doesn't want to hear from another, who is never told."""
+
+    __tablename__ = "blocks"
+
+    # Together the primary key, so blocking twice is still one block. Both people can
+    # block each other, which makes two.
+    blocker_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    blocked_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+    __table_args__ = (
+        CheckConstraint("blocker_id <> blocked_id", name="ck_blocks_self"),
+    )

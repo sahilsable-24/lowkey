@@ -1,7 +1,7 @@
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ConversationMember
@@ -10,6 +10,15 @@ from app.models import ConversationMember
 def dm_key(one: uuid.UUID, other: uuid.UUID) -> str:
     """The same for two people whoever comes first. See `Conversation.dm_key`."""
     return ":".join(sorted([str(one), str(other)]))
+
+
+async def one_at_a_time(session: AsyncSession, pair: str) -> None:
+    """Between the same two people. Lasts until the transaction ends.
+
+    Take it before touching their request, or two actions could wait for each other.
+    """
+    lock = func.pg_advisory_xact_lock(func.hashtextextended(pair, 0))
+    await session.execute(select(lock))
 
 
 async def member_ids(

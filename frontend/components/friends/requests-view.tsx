@@ -2,7 +2,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
-import { useRef, useState, type ReactNode } from "react";
+import { useRef, useState } from "react";
 import { tryAgain } from "@/lib/api/client";
 import {
   acceptRequest,
@@ -13,57 +13,15 @@ import {
   RequestGone,
   type FriendRequest,
 } from "@/lib/api/friend-requests";
-import { Avatar } from "../chat/avatar";
 import { BackLink } from "../chat/back-link";
 import { useMe } from "../chat/me";
 import { Button } from "../ui/button";
+import { BlockButton } from "./block-person";
+import { BlockedList } from "./blocked-list";
+import { PeopleSection, PersonRow } from "./people-section";
 
 /** Accepting gives the id of the new chat. */
 type Answer = (request: FriendRequest) => Promise<string | void>;
-
-function Section({ title, children }: { title: string; children: ReactNode[] }) {
-  if (children.length === 0) return null;
-  return (
-    <section className="pt-8">
-      <h3 className="text-label text-muted">
-        {title} · {children.length}
-      </h3>
-      <ul className="flex flex-col gap-6 pt-5">{children}</ul>
-    </section>
-  );
-}
-
-function Row({
-  request,
-  detail,
-  stacked,
-  children,
-}: {
-  request: FriendRequest;
-  detail: string;
-  /** Puts the buttons below the name on phones. */
-  stacked?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <li
-      className={`flex items-center gap-x-3 gap-y-3 motion-safe:animate-settle ${stacked ? "max-sm:flex-wrap" : ""}`}
-    >
-      <Avatar id={request.user_id} name={request.display_name} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate font-medium">{request.display_name}</p>
-        <p className="truncate text-label text-muted">
-          @{request.username} {detail}
-        </p>
-      </div>
-      <div
-        className={`flex shrink-0 gap-2 ${stacked ? "max-sm:w-full max-sm:pl-15 max-sm:*:flex-1" : ""}`}
-      >
-        {children}
-      </div>
-    </li>
-  );
-}
 
 export function RequestsView() {
   const me = useMe();
@@ -75,6 +33,8 @@ export function RequestsView() {
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [error, setError] = useState<string>();
 
+  const focusHeading = () => heading.current?.focus({ preventScroll: true });
+
   async function answer(request: FriendRequest, action: Answer) {
     setError(undefined);
     setBusy((ids) => new Set(ids).add(request.id));
@@ -84,7 +44,7 @@ export function RequestsView() {
       await refreshFriends(client);
       if (chatId) return router.push(`/chats/${chatId}`);
       // Its buttons are gone, so the keyboard needs a new place to continue from.
-      heading.current?.focus();
+      focusHeading();
     } catch (problem) {
       const isGone = problem instanceof RequestGone;
       setError(isGone ? "That request is no longer there." : tryAgain);
@@ -131,27 +91,42 @@ export function RequestsView() {
         )}
         {data && (
           <>
-            <Section title="Received">
+            <PeopleSection title="Received">
               {data.received.map((request) => (
-                <Row key={request.id} request={request} detail="wants to chat" stacked>
+                <PersonRow
+                  key={request.id}
+                  person={request}
+                  detail="wants to chat"
+                  stacked
+                  aside={
+                    <BlockButton
+                      userId={request.user_id}
+                      name={request.display_name}
+                      onBlocked={focusHeading}
+                      className="max-sm:-mr-4"
+                    />
+                  }
+                >
                   {buttonFor(request, "Accept", acceptRequest)}
                   {buttonFor(request, "Decline", declineRequest, "secondary")}
-                </Row>
+                </PersonRow>
               ))}
-            </Section>
-            <Section title="Sent">
+            </PeopleSection>
+            <PeopleSection title="Sent">
               {data.sent.map((request) => (
-                <Row key={request.id} request={request} detail="· Pending">
+                <PersonRow key={request.id} person={request} detail="· Pending">
                   {buttonFor(request, "Cancel", cancelRequest, "secondary")}
-                </Row>
+                </PersonRow>
               ))}
-            </Section>
+            </PeopleSection>
             {data.received.length + data.sent.length === 0 && (
               <p className="pt-8 text-muted">Nothing waiting.</p>
             )}
             <p className="pt-10 text-label text-muted">
               Only people who know your username, @{me.username}, can send you a request.
+              Block anyone, any time.
             </p>
+            <BlockedList onUnblocked={focusHeading} />
           </>
         )}
       </div>

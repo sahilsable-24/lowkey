@@ -11,9 +11,9 @@ import { TypingContext } from "@/components/chat/typing";
 import { AddFriendButton } from "@/components/friends/add-friend";
 import { RequestsLink } from "@/components/friends/requests-link";
 import { api, tryAgain } from "@/lib/api/client";
-import { friendRequestsQuery, refreshFriends } from "@/lib/api/friend-requests";
+import { refreshFriends } from "@/lib/api/friend-requests";
 import { openLiveConnection } from "@/lib/api/live";
-import { catchUp, receiveDeleted, receiveMessage, refresh } from "@/lib/api/messages";
+import { catchUp, receiveDeleted, receiveMessage } from "@/lib/api/messages";
 import { followPresence } from "@/lib/api/presence";
 import { receiveRead } from "@/lib/api/reading";
 import { hasUnsent } from "@/lib/api/send-message";
@@ -68,7 +68,7 @@ export function ChatsScreen({ children }: { children: ReactNode }) {
     // Whatever was sent while disconnected never arrives here, so fetch on every connect.
     live.socket.on("connect", () => {
       catchUp(queryClient);
-      void refresh(queryClient, friendRequestsQuery.queryKey);
+      void refreshFriends(queryClient);
     });
     live.socket.on("friends:changed", () => void refreshFriends(queryClient));
     live.socket.on("message:new", (message) => {

@@ -14,6 +14,7 @@ import { messagesQuery } from "@/lib/api/messages";
 import { isSomeoneHere } from "@/lib/api/presence";
 import { readByAll } from "@/lib/api/reading";
 import { useOutbox, useSendMessage } from "@/lib/api/send-message";
+import { BlockButton } from "../friends/block-person";
 import { Avatar } from "./avatar";
 import { BackLink } from "./back-link";
 import { Composer } from "./composer";
@@ -39,6 +40,10 @@ function Notice({ children, alert }: { children: ReactNode; alert?: boolean }) {
 function Header({ conversation }: { conversation?: Conversation }) {
   const me = useMe();
   const title = conversation && titleOf(conversation, me.id);
+  const friend =
+    conversation?.type === "dm"
+      ? conversation.members.find(({ id }) => id !== me.id)
+      : undefined;
   const here = conversation !== undefined && isSomeoneHere(conversation, me.id);
   return (
     <header className="flex h-20 shrink-0 items-center gap-3 border-b border-divider px-4 md:px-10">
@@ -63,6 +68,15 @@ function Header({ conversation }: { conversation?: Conversation }) {
               <p className="min-h-0 overflow-hidden">here</p>
             </div>
           </div>
+          {friend && (
+            <BlockButton
+              key={friend.id}
+              userId={friend.id}
+              name={friend.display_name}
+              conversationId={conversation.id}
+              className="-mr-4 ml-auto"
+            />
+          )}
         </>
       )}
     </header>
@@ -85,6 +99,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
     conversation.members.find((member) => member.id === id)?.display_name ??
     "Deleted account";
   const isEmpty = data.messages.length + outbox.length === 0;
+  const canSend = conversation.can_send;
   const isBetweenTwo = conversation.type === "dm" && conversation.members.length === 2;
   return (
     <>
@@ -96,7 +111,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
         className="relative flex min-h-0 flex-1 touch-pan-y touch-pinch-zoom flex-col-reverse overflow-x-hidden overflow-y-auto motion-safe:animate-settle"
       >
         <TypingBubble conversation={conversation} />
-        {isEmpty && !isBetweenTwo && <Notice>No messages yet</Notice>}
+        {isEmpty && !(isBetweenTwo && canSend) && <Notice>No messages yet</Notice>}
         {/* Always here, so that even the first message is animated. */}
         <MessageList
           messages={data.messages}
@@ -109,7 +124,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
           nameOf={nameOf}
         />
         {/* After the list, so that it sits above the wave that was just sent. */}
-        {isBetweenTwo && (isEmpty || waving) && (
+        {isBetweenTwo && canSend && (isEmpty || waving) && (
           <NewChat
             conversation={conversation}
             onWave={() => {
@@ -130,16 +145,23 @@ function Messages({ conversation }: { conversation: Conversation }) {
           onClose={() => setDeletingId(undefined)}
         />
       )}
-      <Composer
-        conversationId={conversation.id}
-        placeholder={`Message ${titleOf(conversation, me.id)}`}
-        onSend={(text) => {
-          send(text);
-          // Back to the newest message, which is position 0 in a reversed list. At once,
-          // because the new message would interrupt a smooth scroll.
-          scroller.current?.scrollTo({ top: 0 });
-        }}
-      />
+      {canSend ? (
+        <Composer
+          conversationId={conversation.id}
+          placeholder={`Message ${titleOf(conversation, me.id)}`}
+          onSend={(text) => {
+            send(text);
+            // Back to the newest message, which is position 0 in a reversed list. At
+            // once, because the new message would interrupt a smooth scroll.
+            scroller.current?.scrollTo({ top: 0 });
+          }}
+        />
+      ) : (
+        // As high as the message box, so the messages above stay in place.
+        <p className="flex min-h-18.5 shrink-0 items-center justify-center px-6 pt-2 pb-4 text-center text-label text-muted md:min-h-21.5 md:pb-7">
+          You can&apos;t send messages here right now.
+        </p>
+      )}
     </>
   );
 }

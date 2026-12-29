@@ -123,3 +123,5 @@ class ConversationOut(BaseModel):
     created_at: datetime
     members: list[Member]
     last_message: MessageOut | None
+    # False if the other person blocked me. They are never named as the reason.
+    can_send: bool

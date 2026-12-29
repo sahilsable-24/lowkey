@@ -20,7 +20,7 @@ backend/                 The server: accounts, messages and the database
   tests/
     accounts/            Sign-up, login, logout, limits
     chat/                Messages and the live connection
-    friends/             Friend requests
+    friends/             Friend requests and blocking
 
 frontend/                The website
   app/                   The pages; each folder is a web address
@@ -31,7 +31,7 @@ frontend/                The website
     ui/                  Buttons, text boxes and pop-up boxes
     auth/                Password checklist, recovery key
     chat/                Chat list, open chat, message box, avatars
-    friends/             Friend requests
+    friends/             Friend requests and blocking
     brand/               Logo and "keep it lowkey"
   lib/
     api/                 Talking to the server

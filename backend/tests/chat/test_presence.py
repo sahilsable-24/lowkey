@@ -125,3 +125,27 @@ async def test_without_redis_everyone_looks_offline_and_chats_still_load(
     monkeypatch.setattr(presence.redis_client, "pipeline", down)
     await watch("sahil")
     assert await online_in_list(client, people[1]["asha"]) == set()
+
+
+async def test_leaving_while_being_announced_does_not_lose_it(
+    people, watch, monkeypatch
+):
+    asha = await watch("asha")
+    await asyncio.sleep(0.2)  # their own announcement
+    announcing, finish = asyncio.Event(), asyncio.Event()
+    real = presence.contact_ids
+
+    async def slow(*args):
+        announcing.set()
+        await finish.wait()
+        return await real(*args)
+
+    monkeypatch.setattr(presence, "contact_ids", slow)
+    phone = await watch("sahil")
+    await announcing.wait()
+    # The laptop isn't news, so the phone's announcement is the only one.
+    await watch("sahil")
+    await phone.disconnect()
+    await asyncio.sleep(0.2)
+    finish.set()
+    assert await seen(asha, 1) == [True]

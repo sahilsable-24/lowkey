@@ -16,6 +16,7 @@ from redis.exceptions import RedisError
 from app.core.db import SessionLocal
 from app.core.redis import redis_client
 from app.schemas.conversations import Presence
+from app.services.blocking import blocks_around
 from app.services.live_line import send_to_users, sio
 from app.services.members import contact_ids
 
@@ -27,8 +28,8 @@ LASTS = 50
 # Reloading the page or a short loss of signal shouldn't look like leaving.
 GRACE = 5
 
-# Connection id -> who it belongs to, and the task that renews its place.
-_staying: dict[str, tuple[uuid.UUID, asyncio.Task]] = {}
+# Connection id -> who it belongs to, the task that renews its place, and what ends it.
+_staying: dict[str, tuple[uuid.UUID, asyncio.Task, asyncio.Event]] = {}
 _leaving: set[asyncio.Task] = set()
 
 
@@ -38,15 +39,18 @@ def _key(user_id: uuid.UUID) -> str:
 
 def arrived(sid: str, user_id: uuid.UUID) -> None:
     """Call when a connection is ready."""
-    _staying[sid] = user_id, asyncio.create_task(_stay(sid, user_id))
+    gone = asyncio.Event()
+    _staying[sid] = user_id, asyncio.create_task(_stay(sid, user_id, gone)), gone
 
 
 def left(sid: str) -> None:
     """Call when a connection has ended. Fine to call for one that never got ready."""
     if sid not in _staying:
         return
-    user_id, renewing = _staying.pop(sid)
-    renewing.cancel()
+    user_id, renewing, gone = _staying.pop(sid)
+    # Not cancelled: it may be telling people that this person is here, and another
+    # device that just connected counts on that.
+    gone.set()
     # Kept here until it is done, or Python may throw it away halfway.
     task = asyncio.create_task(_leave(sid, user_id, renewing))
     _leaving.add(task)
@@ -68,8 +72,8 @@ async def who_is_online(user_ids: Collection[uuid.UUID]) -> set[uuid.UUID]:
     return {user_id for user_id, count in zip(people, counts, strict=True) if count}
 
 
-async def _stay(sid: str, user_id: uuid.UUID) -> None:
-    while True:
+async def _stay(sid: str, user_id: uuid.UUID, gone: asyncio.Event) -> None:
+    while not gone.is_set():
         try:
             if await _renew(sid, user_id):
                 await _announce(user_id)
@@ -77,9 +81,13 @@ async def _stay(sid: str, user_id: uuid.UUID) -> None:
             _warn(exc)
         except Exception:
             logger.exception("could not announce who is online")
-        await asyncio.sleep(RENEW_EVERY)
+        try:
+            async with asyncio.timeout(RENEW_EVERY):
+                await gone.wait()
+        except TimeoutError:
+            pass
         # In case its end went unnoticed.
-        if not sio.manager.is_connected(sid, "/"):
+        if not gone.is_set() and not sio.manager.is_connected(sid, "/"):
             left(sid)
             return
 
@@ -113,9 +121,11 @@ async def _leave(sid: str, user_id: uuid.UUID, renewing: asyncio.Task) -> None:
 
 
 async def _announce(user_id: uuid.UUID) -> None:
-    """Tell everyone who shares a chat with this person."""
+    """Tell everyone who shares a chat with this person, except across a block."""
     async with SessionLocal() as session:
-        contacts = await contact_ids(session, user_id)
+        contacts = set(await contact_ids(session, user_id))
+        for people in await blocks_around(session, user_id):
+            contacts -= people
     # Looked up last, so that what is sent is true at that moment.
     online = bool(await who_is_online([user_id]))
     await send_to_users(contacts, "presence", Presence(user_id=user_id, online=online))

@@ -6,6 +6,7 @@ import time
 from app.core.db import SessionLocal
 from app.schemas.conversations import Typing, TypingSignal
 from app.services.live_line import send_to_users, sio
+from app.services.blocking import is_closed
 from app.services.members import member_ids
 
 # Per connection. Someone typing normally sends about one every 2 to 3 seconds.
@@ -34,7 +35,8 @@ async def typing(sid: str, *data: object) -> None:
         # Looked up every time, so people who left can't be seen typing.
         async with SessionLocal() as session:
             members = await member_ids(session, signal.conversation_id)
-        if user_id not in members:
+            closed = await is_closed(session, signal.conversation_id)
+        if user_id not in members or closed:
             return
         others = [member for member in members if member != user_id]
         await send_to_users(

@@ -30,3 +30,12 @@ class MyFriendRequests(BaseModel):
 
     received: list[FriendRequestOut]
     sent: list[FriendRequestOut]
+
+
+class BlockedPerson(BaseModel):
+    """Someone I blocked. Only ever shown to me."""
+
+    user_id: uuid.UUID
+    username: str
+    display_name: str
+    avatar_url: str | None
