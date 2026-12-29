@@ -61,6 +61,7 @@
   /* One-time entrances. Always use them with "motion-safe:". */
   --animate-settle: settle 420ms cubic-bezier(0.22, 1, 0.36, 1);
   --animate-appear: appear 260ms ease-out;
+  --animate-pop: pop 420ms cubic-bezier(0.34, 1.45, 0.64, 1);
   /* Goes on for as long as someone is typing. */
   --animate-breathe: breathe 1200ms ease-in-out infinite both;
 
@@ -68,6 +69,11 @@
     from {
       opacity: 0;
       transform: translateY(12px);
+    }
+  }
+  @keyframes pop {
+    from {
+      transform: scale(0.4);
     }
   }
   @keyframes breathe {

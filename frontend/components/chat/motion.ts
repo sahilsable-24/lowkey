@@ -30,6 +30,33 @@ export function useKeyTurn(element: RefObject<HTMLElement | null>, cause?: strin
   }, [element, cause]);
 }
 
+/**
+ * Knocks twice, like someone at the door, for every `newest` that wasn't there before.
+ * When the newest one is answered, an older one takes its place without knocking.
+ */
+export function useKnock(element: RefObject<HTMLElement | null>, newest?: string) {
+  const heard = useRef("");
+  useLayoutEffect(() => {
+    // Ids sort by time, so a later one is always greater.
+    if (newest === undefined || newest <= heard.current) return;
+    heard.current = newest;
+    if (prefersStill()) return;
+    const back = { transform: "none", easing: "ease-in" };
+    const hit = { transform: "translateX(7px) rotate(9deg)", easing: "ease-out" };
+    element.current?.animate(
+      [
+        back,
+        { ...hit, offset: 0.16 },
+        { ...back, offset: 0.36 },
+        { ...hit, offset: 0.52 },
+        { transform: "translateX(-2px) rotate(-3deg)", offset: 0.78, easing: "ease-out" },
+        { transform: "none" },
+      ],
+      { duration: 620, delay: 180 },
+    );
+  }, [element, newest]);
+}
+
 /** The arrow leaves through the top of the button, and the next one comes up from below. */
 export function flyAway(arrow: Element | null) {
   if (!arrow || prefersStill()) return;
