@@ -13,7 +13,7 @@ import { isStillMe } from "../crypto/device-keys";
 import { lockMessage, type Me } from "../crypto/messages";
 import { chatKeysQuery } from "./chat-keys";
 import { api } from "./client";
-import type { Conversation } from "./conversations";
+import { isTampered, type Conversation } from "./conversations";
 import { receiveMessage } from "./messages";
 
 /** What was written. The same `clientId` on every attempt means it is saved only once. */
@@ -54,6 +54,7 @@ const sendMutation = (conversation: Conversation, me: Me) =>
     mutationFn: async ({ clientId, text }: Draft, { client }) => {
       // It would be saved under the name of whoever logged in from another tab.
       if (!(await isStillMe(me.id))) throw new Refused("The account has changed");
+      if (isTampered(conversation, me.id)) throw new Refused("Keys have changed");
       const keys = await client.ensureQueryData(chatKeysQuery(conversation, me));
       const keyNumber = Math.max(...keys.keys());
       const key = keys.get(keyNumber);

@@ -23,5 +23,7 @@ test("no key is fetched or made for a private chat with the wrong people", async
   for (const people of [["me", "asha", "stranger"], ["asha", "stranger"], ["asha"], []]) {
     await assert.rejects(fetchKeys(chat("dm", ...people)), /Wrong people/);
   }
+  const replaced = { ...chat("dm", "me", "new account"), replaced: true };
+  await assert.rejects(fetchKeys(replaced), /Wrong people/);
   assert.equal(fetched.mock.callCount(), 0);
 });

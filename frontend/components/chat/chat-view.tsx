@@ -8,6 +8,7 @@ import {
   conversationsQuery,
   friendIn,
   lastFromOthers,
+  isTampered,
   titleOf,
   type Conversation,
 } from "@/lib/api/conversations";
@@ -26,6 +27,7 @@ import { NewChat } from "./new-chat";
 import { OlderMessages } from "./older-messages";
 import { useReportReading } from "./reading";
 import { FriendName } from "./safety-code";
+import { TamperedNotice } from "./tampered";
 import { TypingBubble } from "./typing";
 
 function Notice({ children, alert }: { children: ReactNode; alert?: boolean }) {
@@ -99,12 +101,15 @@ function Messages({ conversation }: { conversation: Conversation }) {
   const scroller = useRef<HTMLDivElement>(null);
   useReportReading(conversation, data?.messages, scroller);
 
+  const tampered = isTampered(conversation, me.id);
+  // Its messages may not open at all, so don't wait for them.
+  if (!data && tampered) return <TamperedNotice conversation={conversation} />;
   if (!data) return isError ? <Notice alert>{tryAgain}</Notice> : null;
   const nameOf = (id: string | null) =>
     conversation.members.find((member) => member.id === id)?.display_name ??
     "Deleted account";
   const isEmpty = data.messages.length + outbox.length === 0;
-  const canSend = conversation.can_send;
+  const canSend = conversation.can_send && !tampered;
   const isBetweenTwo = conversation.type === "dm" && conversation.members.length === 2;
   return (
     <>
@@ -161,6 +166,8 @@ function Messages({ conversation }: { conversation: Conversation }) {
             scroller.current?.scrollTo({ top: 0 });
           }}
         />
+      ) : tampered ? (
+        <TamperedNotice conversation={conversation} />
       ) : (
         // As high as the message box, so the messages above stay in place.
         <p className="flex min-h-18.5 shrink-0 items-center justify-center px-6 pt-2 pb-4 text-center text-label text-muted md:min-h-21.5 md:pb-7">

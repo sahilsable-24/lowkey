@@ -24,6 +24,12 @@ export async function loadDeviceKeys(userId: string): Promise<MyKeys | undefined
   return row?.keys;
 }
 
+/** Who is logged in on this browser. */
+export async function deviceOwner(): Promise<string | undefined> {
+  const [userId] = await run("readonly", (store) => store.getAllKeys());
+  return userId as string | undefined;
+}
+
 export async function clearDeviceKeys(): Promise<void> {
   await run("readwrite", (store) => store.clear());
 }

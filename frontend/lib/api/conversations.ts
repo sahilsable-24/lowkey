@@ -1,8 +1,43 @@
 import { queryOptions } from "@tanstack/react-query";
+import { deviceOwner } from "../crypto/device-keys";
+import { isSameChat, rememberedKeys } from "../crypto/friend-keys";
 import { api } from "./client";
 import type { components } from "./types";
 
-export type Conversation = components["schemas"]["ConversationOut"];
+type FromServer = components["schemas"]["ConversationOut"];
+/** The keys are the remembered ones, which can differ from what the server says now. */
+type Member = FromServer["members"][number] & { keys_changed: boolean };
+export type Conversation = Omit<FromServer, "members"> & {
+  members: Member[];
+  /** It used to be with someone else, or a chat between two people became a group. */
+  replaced: boolean;
+};
+
+/** Everything that locks, unlocks or checks gets its keys from here. */
+export function withRememberedKeys(
+  chats: FromServer[],
+  myId: string,
+): Promise<Conversation[]> {
+  async function remembered(member: FromServer["members"][number]): Promise<Member> {
+    // Mine come from this device. See `findMember`.
+    if (member.id === myId) return { ...member, keys_changed: false };
+    const { changed, ...keys } = await rememberedKeys(myId, member);
+    return { ...member, ...keys, keys_changed: changed };
+  }
+  async function wasReplaced({ id, type, members }: FromServer): Promise<boolean> {
+    if (type !== "dm") return !(await isSameChat(myId, id));
+    const others = members.filter((member) => member.id !== myId);
+    // Nobody left if they deleted their account. More than one is an intruder anyway.
+    return others.length === 1 && !(await isSameChat(myId, id, others[0].id));
+  }
+  return Promise.all(
+    chats.map(async (chat) => {
+      const replaced = await wasReplaced(chat);
+      const members = await Promise.all(chat.members.map(remembered));
+      return { ...chat, members, replaced };
+    }),
+  );
+}
 
 /** My chats, most recently active first. */
 export const conversationsQuery = queryOptions({
@@ -10,9 +45,17 @@ export const conversationsQuery = queryOptions({
   queryFn: async ({ signal }) => {
     const { data, response } = await api.GET("/conversations", { signal });
     if (!data) throw new Error(`Fetching chats failed with ${response.status}`);
-    return data;
+    const myId = await deviceOwner();
+    if (!myId) throw new Error("Logged out on this browser");
+    return withRememberedKeys(data, myId);
   },
 });
+
+/** Whether the people or keys are not the ones this browser remembers. */
+export function isTampered(conversation: Conversation, myId: string): boolean {
+  const { members } = conversation;
+  return hasIntruder(conversation, myId) || members.some((one) => one.keys_changed);
+}
 
 /** Whose colour the chat's avatar has: the other person, or the group itself. */
 export function avatarIdOf(conversation: Conversation, myId: string): string {
@@ -24,7 +67,9 @@ export function avatarIdOf(conversation: Conversation, myId: string): string {
  * Whether a chat between two people is anything but me and at most one other. Leaving me
  * out counts too, or a stranger could take my place. Only a dishonest server does that.
  */
-export function hasIntruder({ type, members }: Conversation, myId: string): boolean {
+export function hasIntruder(conversation: Conversation, myId: string): boolean {
+  const { type, members, replaced } = conversation;
+  if (replaced) return true;
   const others = members.filter(({ id }) => id !== myId);
   return type === "dm" && (others.length > 1 || others.length === members.length);
 }

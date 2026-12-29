@@ -14,7 +14,7 @@ type Friend = Conversation["members"][number];
 function SafetyCodeDialog({ friend, onClose }: { friend: Friend; onClose: () => void }) {
   const me = useMe();
   const { data, isError } = useQuery({
-    // With the keys in it, so that a swapped key shows up as another code at once.
+    // From the remembered keys, which are the ones that messages are locked with.
     queryKey: ["safety-code", friend.id, friend.receive_public, friend.sign_public],
     queryFn: () => safetyCode(me, friend),
     staleTime: Infinity,
