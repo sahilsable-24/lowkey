@@ -37,7 +37,7 @@ frontend/                The website
     api/                 Talking to the server
     crypto/              Locking and unlocking messages and keys
     password.ts          Password rules
-  tests/                 Checks for the locking and the safety code
+  tests/                 Checks for the locking, the safety code and remembered keys
 
 compose.yml              Runs the database and Redis on your computer, and a proxy for trying two servers
 ```

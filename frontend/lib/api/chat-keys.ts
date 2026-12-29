@@ -60,7 +60,7 @@ export const chatKeysQuery = (conversation: Conversation, me: Me) =>
     staleTime: Infinity,
     queryFn: async (): Promise<ChatKeys> => {
       // They would get a copy of the key, and the safety code wouldn't show it.
-      if (hasIntruder(conversation)) throw new Error("Too many people in this chat");
+      if (hasIntruder(conversation, me.id)) throw new Error("Wrong people in this chat");
       let copies = await fetchCopies(conversation.id);
       if (copies.length === 0) {
         await makeFirstKey(conversation, me);
