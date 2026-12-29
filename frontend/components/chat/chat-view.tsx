@@ -24,6 +24,7 @@ import { DeleteDialog } from "./delete-message";
 import { NewChat } from "./new-chat";
 import { OlderMessages } from "./older-messages";
 import { useReportReading } from "./reading";
+import { FriendName } from "./safety-code";
 import { TypingBubble } from "./typing";
 
 function Notice({ children, alert }: { children: ReactNode; alert?: boolean }) {
@@ -50,22 +51,28 @@ function Header({ conversation }: { conversation?: Conversation }) {
       <BackLink />
       {conversation && title && (
         <>
-          <Avatar
-            id={avatarIdOf(conversation, me.id)}
-            name={title}
-            size="small"
-            turnOn={lastFromOthers(conversation, me.id)}
-          />
-          <div className="min-w-0">
-            <h2 className="truncate text-heading">{title}</h2>
-            {/* Opens and closes, so the name glides aside instead of jumping. */}
-            <div
-              aria-hidden={!here}
-              className={`grid text-label text-muted transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
-                here ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0"
-              }`}
-            >
-              <p className="min-h-0 overflow-hidden">here</p>
+          <div className="relative flex min-w-0 items-center gap-3">
+            <Avatar
+              id={avatarIdOf(conversation, me.id)}
+              name={title}
+              size="small"
+              turnOn={lastFromOthers(conversation, me.id)}
+            />
+            <div className="min-w-0">
+              {friend ? (
+                <FriendName key={friend.id} friend={friend} />
+              ) : (
+                <h2 className="truncate text-heading">{title}</h2>
+              )}
+              {/* Opens and closes, so the name glides aside instead of jumping. */}
+              <div
+                aria-hidden={!here}
+                className={`grid text-label text-muted transition-[grid-template-rows,opacity] duration-300 ease-out motion-reduce:transition-none ${
+                  here ? "grid-rows-[1fr]" : "grid-rows-[0fr] opacity-0"
+                }`}
+              >
+                <p className="min-h-0 overflow-hidden">here</p>
+              </div>
             </div>
           </div>
           {friend && (
