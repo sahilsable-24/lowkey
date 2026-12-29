@@ -4,11 +4,15 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
+import socketio
 from socketio.exceptions import ConnectionError
 from sqlalchemy import delete
 
+from app.core.config import get_settings
+from app.core.redis import redis_client
 from app.models import User
 from app.services import realtime, refresh_tokens
+from app.services.live_line import CHANNEL, OtherCopies, user_room
 from app.services.realtime import sio
 from app.services.security import read_access_token
 from tests.helpers import log_in, make_token, register
@@ -230,3 +234,96 @@ async def test_a_stuck_connection_does_not_block_logging_out(
     release.set()
     with pytest.raises(ConnectionError):
         await opening
+
+
+async def listening_to_other_copies():
+    async with asyncio.timeout(3):
+        while not dict(await redis_client.pubsub_numsub(CHANNEL)).get(CHANNEL):
+            await asyncio.sleep(0.01)
+
+
+async def log_out_on_another_copy(cookies):
+    """Only the announcement that another copy would make."""
+    login_id = read_access_token(cookies["access_token"]).login_id
+    other_copy = OtherCopies(
+        str(get_settings().redis_url), channel=CHANNEL, write_only=True
+    )
+    await other_copy.tell_to_hang_up(realtime.login_room(login_id))
+    await other_copy.redis.aclose()
+
+
+async def test_logging_out_on_another_copy_hangs_up_that_device_only(client, connect):
+    (phone, cookies), (laptop, _) = await two_devices(client, connect)
+    second_tab = await connect(cookies["access_token"])
+    await listening_to_other_copies()
+
+    await log_out_on_another_copy(cookies)
+
+    assert await hung_up(phone) and await hung_up(second_tab)
+    assert laptop.connected
+
+
+async def test_logging_out_on_another_copy_while_connecting_leaves_nothing_open(
+    client, connect, monkeypatch
+):
+    (_, cookies), _ = await two_devices(client, connect)
+    await listening_to_other_copies()
+    checked, finish = asyncio.Event(), asyncio.Event()
+
+    async def slow_check(*args):
+        checked.set()
+        await finish.wait()
+        return True
+
+    monkeypatch.setattr(refresh_tokens, "is_active", slow_check)
+    opening = asyncio.create_task(connect(cookies["access_token"]))
+    await checked.wait()
+    await log_out_on_another_copy(cookies)
+    # Heard while the connection is still being set up.
+    async with asyncio.timeout(3):
+        while not realtime.other_copies._hanging_up:
+            await asyncio.sleep(0.01)
+    finish.set()
+
+    await opening
+    room = realtime.login_room(read_access_token(cookies["access_token"]).login_id)
+    async with asyncio.timeout(3):
+        while list(sio.manager.get_participants("/", room)):
+            await asyncio.sleep(0.01)
+
+
+async def test_logging_out_tells_the_other_copies(client, connect):
+    (_, cookies), _ = await two_devices(client, connect)
+    room = realtime.login_room(read_access_token(cookies["access_token"]).login_id)
+    async with redis_client.pubsub(ignore_subscribe_messages=True) as another_copy:
+        await another_copy.subscribe(CHANNEL)
+        await post(client, "/auth/logout", cookies)
+        async with asyncio.timeout(3):
+            async for message in another_copy.listen():
+                heard = json.loads(message["data"])
+                if heard["method"] == "close_room":
+                    break
+    assert heard["room"] == room
+
+
+async def test_events_from_another_copy_of_the_server_arrive(client, connect):
+    account = await register(client, "sahil")
+    await log_in(client, "sahil")
+    browser = await connect(client.cookies["access_token"])
+    seen = []
+    browser.on("typing", seen.append)
+    await listening_to_other_copies()
+
+    # Can only send, and knows nobody who is connected here.
+    other_copy = socketio.AsyncRedisManager(
+        str(get_settings().redis_url), channel=CHANNEL, write_only=True
+    )
+    await other_copy.emit("typing", "hello", to=user_room(uuid.UUID(account["id"])))
+    await other_copy.redis.aclose()
+
+    async with asyncio.timeout(3):
+        while not seen:
+            await asyncio.sleep(0.01)
+    # Once, not twice.
+    await asyncio.sleep(0.2)
+    assert seen == ["hello"]

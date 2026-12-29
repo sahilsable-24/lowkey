@@ -1,13 +1,58 @@
 """The live line to people's browsers, and sending something down it."""
 
+import asyncio
 import uuid
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
 
 import socketio
 from pydantic import BaseModel
 
+from app.core.config import get_settings
+from app.core.redis import GIVE_UP_QUICKLY, redis_client
+
+# Copies of the server pass live events to each other through Redis. Each copy reaches its
+# own people first, so without Redis only people on other copies miss out.
+# Redis shares channels between all its databases, so the name keeps them apart.
+CHANNEL = f"live:{redis_client.connection_pool.connection_kwargs.get('db', 0)}"
+
+
+class OtherCopies(socketio.AsyncRedisManager):
+    """The library's link between copies, which can also end connections everywhere."""
+
+    # Set by `realtime`: ends the connections in a room on this copy.
+    hang_up_here: Callable[[str], Awaitable[None]]
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        self._hanging_up: set[asyncio.Task] = set()
+
+    async def tell_to_hang_up(self, room: str) -> None:
+        """Without Redis the others don't hear it. This logs that, and never fails."""
+        await self._publish(
+            {
+                "method": "close_room",
+                "room": room,
+                "namespace": "/",
+                "host_id": self.host_id,
+            }
+        )
+
+    async def _handle_close_room(self, message: dict) -> None:
+        # The library would only empty the room and leave the connections open.
+        # Not waited for, or one stuck connection would hold up all live events.
+        task = asyncio.create_task(self.hang_up_here(message["room"]))
+        self._hanging_up.add(task)
+        task.add_done_callback(self._hanging_up.discard)
+
+
+other_copies = OtherCopies(
+    str(get_settings().redis_url),
+    channel=CHANNEL,
+    redis_options=dict(GIVE_UP_QUICKLY),
+)
+
 # By default it refuses other websites, so they can't connect using someone's login.
-sio = socketio.AsyncServer(async_mode="asgi")
+sio = socketio.AsyncServer(async_mode="asgi", client_manager=other_copies)
 
 
 def user_room(user_id: uuid.UUID) -> str:

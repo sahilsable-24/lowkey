@@ -27,6 +27,34 @@ services:
       timeout: 3s
       retries: 10
 
+  # Only for trying two copies of the server: docker compose --profile two-copies up -d
+  # Start the copies on ports 8001 and 8002. The website then needs no changes.
+  proxy:
+    image: caddy:2-alpine
+    profiles: [two-copies]
+    ports:
+      - "127.0.0.1:8000:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    configs:
+      - source: proxy
+        target: /etc/caddy/Caddyfile
+
+configs:
+  proxy:
+    content: |
+      :8000 {
+        reverse_proxy host.docker.internal:8001 host.docker.internal:8002 {
+          # Without WebSockets a live connection is many requests to the same copy.
+          lb_policy cookie copy
+          # Skip a copy that is down.
+          lb_try_duration 3s
+          fail_duration 5s
+          # Lets the server see which website a visitor came from.
+          trusted_proxies private_ranges
+        }
+      }
+
 volumes:
   pgdata:
   redisdata:

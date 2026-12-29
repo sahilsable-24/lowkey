@@ -11,7 +11,7 @@ from socketio.exceptions import ConnectionRefusedError
 
 from app.core.db import SessionLocal
 from app.services import presence, refresh_tokens
-from app.services.live_line import sio, user_room
+from app.services.live_line import other_copies, sio, user_room
 from app.services.security import ACCESS_COOKIE, AccessToken, read_access_token
 
 logger = logging.getLogger("lowkey")
@@ -31,13 +31,21 @@ def login_room(login_id: uuid.UUID) -> str:
 
 async def hang_up(login_id: uuid.UUID) -> None:
     """End every live connection from one login. Call after the login is cancelled."""
-    # Only finds connections on this server; revisit when there is more than one.
-    sids = [s for s, _ in sio.manager.get_participants("/", login_room(login_id))]
+    room = login_room(login_id)
+    # Together, so a stuck connection here doesn't delay the other copies.
+    await asyncio.gather(_hang_up_here(room), other_copies.tell_to_hang_up(room))
+
+
+async def _hang_up_here(room: str) -> None:
+    sids = [sid for sid, _ in sio.manager.get_participants("/", room)]
     # Together, so one that is stuck or fails doesn't keep the others open.
     results = await asyncio.gather(*map(_end, sids), return_exceptions=True)
     for error in results:
         if isinstance(error, Exception):
             logger.error("could not end a live connection", exc_info=error)
+
+
+other_copies.hang_up_here = _hang_up_here
 
 
 async def _end(sid: str) -> None:

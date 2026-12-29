@@ -37,5 +37,5 @@ frontend/                The website
     password.ts          Password rules
   tests/                 Checks for the locking
 
-compose.yml              Runs the database and Redis on your computer
+compose.yml              Runs the database and Redis on your computer, and a proxy for trying two servers
 ```
