@@ -15,7 +15,9 @@ type Row = { myId: string; about: string; value: string };
 
 // Apart from my own keys, because this has to survive logging out. Otherwise a swap
 // between two logins would go unnoticed.
-const run = browserTable("lowkey-friends", "remembered", ["myId", "about"]);
+// Changing the layout needs a new name, or browsers that have the old one can't open it.
+// "lowkey-friends" was used by an earlier layout.
+const run = browserTable("lowkey-remembered", "seen", ["myId", "about"]);
 
 /** What was seen the first time. Throws if this browser can't look: nothing is safe then. */
 async function firstSeen(myId: string, about: string, value: string): Promise<string> {

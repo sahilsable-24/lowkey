@@ -17,13 +17,14 @@ import { KeyRing } from "./key-ring";
 type Friend = { id: string; display_name: string; username: string };
 
 /** People I can write to right now, by name. */
-function useFriends(): Friend[] | undefined {
+function useFriends(): { friends?: Friend[]; failed: boolean } {
   const me = useMe();
-  const { data } = useQuery(conversationsQuery);
-  return data
+  const { data, isError } = useQuery(conversationsQuery);
+  const friends = data
     ?.filter((chat) => chat.can_send && !isTampered(chat, me.id))
     .flatMap((chat) => friendIn(chat, me.id) ?? [])
     .sort((one, other) => one.display_name.localeCompare(other.display_name));
+  return { friends, failed: isError && !data };
 }
 
 /** Picking someone moves their face from here to the ring, and leaves an empty place. */
@@ -87,7 +88,7 @@ export function CreateGroupDialog({ onClose }: { onClose: () => void }) {
   const me = useMe();
   const client = useQueryClient();
   const router = useRouter();
-  const friends = useFriends();
+  const { friends, failed } = useFriends();
   const ring = useRef<HTMLDivElement>(null);
   const origins = useRef(new Map<string, DOMRect>());
   const [name, setName] = useState("");
@@ -99,7 +100,14 @@ export function CreateGroupDialog({ onClose }: { onClose: () => void }) {
   // Someone may leave the list while this is open, for example by blocking me.
   const picked = pickedIds.flatMap((id) => friends?.find((one) => one.id === id) ?? []);
   const isFull = picked.length + 1 >= mostMembers;
-  const complete = name.trim() !== "" && picked.length > 0;
+  const hasName = name.trim() !== "";
+  const complete = hasName && picked.length > 0;
+  /** Why the button can't be used yet. */
+  const missing = hasName
+    ? "Pick at least one friend."
+    : picked.length > 0
+      ? "Give the group a name, in the middle of the ring."
+      : "Give the group a name and pick at least one friend.";
 
   function toggle(id: string, face: DOMRect) {
     setError(undefined);
@@ -188,6 +196,14 @@ export function CreateGroupDialog({ onClose }: { onClose: () => void }) {
               );
             })}
           </ul>
+        )}
+        {failed && (
+          <p role="alert" className="pt-3 text-label text-danger">
+            Your friends couldn&apos;t be loaded. Refresh the page and try again.
+          </p>
+        )}
+        {friends && friends.length > 0 && !complete && (
+          <p className="pt-3 text-label text-muted">{missing}</p>
         )}
         {isFull && (
           <p role="status" className="pt-3 text-label text-muted">
