@@ -6,6 +6,7 @@ import { tryAgain } from "@/lib/api/client";
 import {
   avatarIdOf,
   conversationsQuery,
+  friendIn,
   lastFromOthers,
   titleOf,
   type Conversation,
@@ -41,10 +42,7 @@ function Notice({ children, alert }: { children: ReactNode; alert?: boolean }) {
 function Header({ conversation }: { conversation?: Conversation }) {
   const me = useMe();
   const title = conversation && titleOf(conversation, me.id);
-  const friend =
-    conversation?.type === "dm"
-      ? conversation.members.find(({ id }) => id !== me.id)
-      : undefined;
+  const friend = conversation && friendIn(conversation, me.id);
   const here = conversation !== undefined && isSomeoneHere(conversation, me.id);
   return (
     <header className="flex h-20 shrink-0 items-center gap-3 border-b border-divider px-4 md:px-10">

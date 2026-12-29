@@ -9,7 +9,7 @@ import {
 } from "../crypto/messages";
 import { isStillMe } from "../crypto/device-keys";
 import { api } from "./client";
-import type { Conversation } from "./conversations";
+import { hasIntruder, type Conversation } from "./conversations";
 
 /** Opened chat keys by number. A key that can't be opened is left out. */
 export type ChatKeys = Map<number, CryptoKey>;
@@ -59,6 +59,8 @@ export const chatKeysQuery = (conversation: Conversation, me: Me) =>
     // A key never changes once it is made.
     staleTime: Infinity,
     queryFn: async (): Promise<ChatKeys> => {
+      // They would get a copy of the key, and the safety code wouldn't show it.
+      if (hasIntruder(conversation)) throw new Error("Too many people in this chat");
       let copies = await fetchCopies(conversation.id);
       if (copies.length === 0) {
         await makeFirstKey(conversation, me);

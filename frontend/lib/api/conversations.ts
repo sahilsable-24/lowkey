@@ -20,6 +20,17 @@ export function avatarIdOf(conversation: Conversation, myId: string): string {
   return conversation.type === "dm" && other ? other.id : conversation.id;
 }
 
+/** Someone was added to a chat between two people. Only a dishonest server does that. */
+export function hasIntruder({ type, members }: Conversation): boolean {
+  return type === "dm" && members.length > 2;
+}
+
+/** The other person in a chat between two people, if it really is only the two of us. */
+export function friendIn(conversation: Conversation, myId: string) {
+  if (conversation.type !== "dm" || hasIntruder(conversation)) return undefined;
+  return conversation.members.find(({ id }) => id !== myId);
+}
+
 /** The newest message, if someone else wrote it. */
 export function lastFromOthers(conversation: Conversation, myId: string) {
   const message = conversation.last_message;
