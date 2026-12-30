@@ -17,3 +17,11 @@ async def invites(browser, group):
 
 async def cancel(browser, group, invite_id):
     return await browser.delete(f"/groups/{group}/invites/{invite_id}")
+
+
+async def look(browser, token):
+    return await browser.post("/invites/look", json={"token": token})
+
+
+async def join(browser, token):
+    return await browser.post("/invites/join", json={"token": token})

@@ -27,3 +27,19 @@ class InviteOut(BaseModel):
 class CreatedInvite(InviteOut):
     # The secret part of the link. Only shown this once, because we don't keep it.
     token: str
+
+
+class InviteToken(BaseModel):
+    # Any text, so that a badly copied link is simply one that doesn't work.
+    token: str = Field(max_length=200)
+
+
+class InvitePreview(BaseModel):
+    group_name: str
+    member_count: int
+    # Only if I'm already in the group.
+    conversation_id: uuid.UUID | None
+
+
+class JoinedGroup(BaseModel):
+    conversation_id: uuid.UUID

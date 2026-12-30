@@ -5,7 +5,16 @@ from fastapi import FastAPI
 
 from app.core.config import get_settings
 from app.core.redis import redis_client
-from app.routers import auth, blocks, conversations, friends, groups, invites, users
+from app.routers import (
+    auth,
+    blocks,
+    conversations,
+    friends,
+    groups,
+    invites,
+    joining,
+    users,
+)
 
 # Loading it is what makes the live connection listen for typing.
 from app.services import typing_signal  # noqa: F401
@@ -30,6 +39,7 @@ app.include_router(friends.router)
 app.include_router(blocks.router)
 app.include_router(groups.router)
 app.include_router(invites.router)
+app.include_router(joining.router)
 app.mount("/socket.io", realtime_app)
 
 @app.get("/health")
