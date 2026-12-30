@@ -4,9 +4,15 @@ import asyncio
 import uuid
 
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
-from app.models import Conversation, FormerMember, InviteKey, Message
+from app.models import (
+    Conversation,
+    ConversationMember,
+    FormerMember,
+    InviteKey,
+    Message,
+)
 from tests.friends.helpers import chats, make_friends
 from tests.groups.helpers import (
     add_key,
@@ -210,3 +216,71 @@ async def test_everyone_hears_about_it_live(friends, group, connect):
     async with asyncio.timeout(3):
         while len(heard) < 3:
             await asyncio.sleep(0.01)
+
+
+async def test_leaving_twice_still_needs_a_new_key(friends, group):
+    """They know the key, however often they come and go."""
+    sahil, asha, ravi = friends
+    token = (await invite(sahil, group)).json()["token"]
+    await leave(ravi, group)
+    await join(ravi, token)
+    assert (await send(ravi, group, 1)).status_code == 409
+    await leave(ravi, group)
+    chat = await see(asha, group)
+    assert (chat["key_number"], chat["needs_new_key"]) == (1, True)
+    assert (await send(asha, group, 1)).status_code == 409
+
+
+async def test_key_numbers_are_never_used_again(friends):
+    sahil, asha, ravi = friends
+    group = (await create(sahil, asha)).json()["conversation_id"]
+    await add_key(sahil, group, 1, sahil, asha)
+    token = (await invite(sahil, group)).json()["token"]
+    await leave(asha, group)
+    # Only Sahil ever has this one.
+    await add_key(sahil, group, 2, sahil)
+    await join(ravi, token)
+    token = (await invite(sahil, group)).json()["token"]
+    await leave(sahil, group)
+    await join(sahil, (await invite(ravi, group)).json()["token"])
+    assert (await see(ravi, group))["key_number"] == 2
+    assert (await add_key(ravi, group, 2, sahil, ravi)).status_code == 409
+    assert (await add_key(ravi, group, 3, sahil, ravi)).status_code == 201
+
+
+async def while_waiting(session, group, request, change):
+    """The answer to a request that has to wait while something changes in the group."""
+    await session.execute(
+        select(Conversation.id).where(Conversation.id == uuid.UUID(group)).with_for_update()
+    )
+    waiting = asyncio.create_task(request)
+    await asyncio.sleep(0.3)
+    assert not waiting.done()
+    await session.execute(change)
+    await session.commit()
+    return await waiting
+
+
+def membership(statement, group, person):
+    return statement.where(
+        ConversationMember.conversation_id == uuid.UUID(group),
+        ConversationMember.user_id == person.user_id,
+    )
+
+
+async def test_someone_removed_meanwhile_cannot_make_the_next_key(
+    session, friends, group
+):
+    sahil, asha, ravi = friends
+    request = add_key(ravi, group, 2, sahil, asha)
+    change = membership(delete(ConversationMember), group, ravi)
+    assert (await while_waiting(session, group, request, change)).status_code == 404
+    assert (await see(asha, group))["key_number"] == 1
+
+
+async def test_an_admin_who_leaves_meanwhile_makes_no_link(session, friends, group):
+    sahil = friends[0]
+    change = membership(delete(ConversationMember), group, sahil)
+    answer = await while_waiting(session, group, invite(sahil, group), change)
+    assert answer.status_code == 404
+    assert await count(session, InviteKey) == 0

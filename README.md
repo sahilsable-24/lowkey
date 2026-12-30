@@ -34,7 +34,7 @@ frontend/                The website
     auth/                Password checklist, recovery key
     chat/                Chat list, open chat, message box, avatars
     friends/             Friend requests and blocking
-    groups/              Creating a group, its key ring and its invite links
+    groups/              Creating a group, its key ring, its people and invite links
     brand/               Logo and "keep it lowkey"
   lib/
     api/                 Talking to the server

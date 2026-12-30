@@ -21,3 +21,14 @@ export async function createGroup(name: string, friendIds: string[]): Promise<st
   }
   throw new Error(`Creating a group failed with ${response.status}`);
 }
+
+/** Someone else as the admin, or myself to leave. Fine if they had already gone. */
+export async function removeFromGroup(groupId: string, userId: string) {
+  const { response } = await api.DELETE("/groups/{group_id}/members/{user_id}", {
+    params: { path: { group_id: groupId, user_id: userId } },
+  });
+  // 404: I'm not in it any more myself.
+  if (!response.ok && response.status !== 404) {
+    throw new Error(`Leaving or removing failed with ${response.status}`);
+  }
+}

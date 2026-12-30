@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useRef } from "react";
-import type { Join } from "@/lib/api/joins";
+import type { GroupEvent } from "@/lib/api/group-events";
 import type { ChatMessage } from "@/lib/api/messages";
 import type { Draft, OutgoingMessage } from "@/lib/api/send-message";
 import { Avatar } from "./avatar";
@@ -35,10 +35,10 @@ function describeTime(date: Date): string {
 const keyOf = (one: { senderId: string | null; clientId: string }) =>
   `${one.senderId}:${one.clientId}`;
 
-function JoinedLine({ join }: { join: Join }) {
+function EventLine({ event }: { event: GroupEvent }) {
   return (
     <li className="mt-3 self-center px-6 py-1 text-center text-caption wrap-anywhere text-muted motion-safe:animate-appear">
-      {join.name} joined
+      {event.name} {event.what}
     </li>
   );
 }
@@ -83,7 +83,7 @@ function OutgoingStatus({
 
 export function MessageList({
   messages,
-  joins,
+  events,
   hasOlder,
   outbox,
   onSendAgain,
@@ -95,8 +95,8 @@ export function MessageList({
   isGroup,
 }: {
   messages: ChatMessage[];
-  /** People who came later, in the order they did. */
-  joins: Join[];
+  /** People who came or left, in the order they did. */
+  events: GroupEvent[];
   /** Whether there are older messages that aren't loaded yet. */
   hasOlder: boolean;
   outbox: OutgoingMessage[];
@@ -141,13 +141,13 @@ export function MessageList({
     .slice(answered + 1)
     .findLast(({ id, deleted }) => id <= readUpTo && !deleted);
 
-  /** Who joined between this message and the one before it. */
-  function joinsBefore(index: number): Join[] {
+  /** Who came or left between this message and the one before it. */
+  function eventsBefore(index: number): GroupEvent[] {
     // At the first unsent one, or the end of the list, come all that are left.
     if (index > messages.length) return [];
     const after = messages[index - 1]?.sentAt;
     const until = messages[index]?.sentAt;
-    return joins.filter(({ at }) => {
+    return events.filter(({ at }) => {
       if (until && at > until) return false;
       // Those belong further up, between messages that aren't loaded yet.
       return after ? at > after : !(hasOlder && until);
@@ -162,7 +162,7 @@ export function MessageList({
   const followsOwn = (index: number) =>
     !showsTime(index) &&
     everything[index - 1].senderId === everything[index].senderId &&
-    joinsBefore(index).length === 0;
+    eventsBefore(index).length === 0;
 
   return (
     <ol
@@ -177,8 +177,8 @@ export function MessageList({
         const askToDelete = mine && id && !deleted ? () => onDelete(id) : undefined;
         return (
           <Fragment key={keyOf(message)}>
-            {joinsBefore(index).map((join) => (
-              <JoinedLine key={join.id} join={join} />
+            {eventsBefore(index).map((event) => (
+              <EventLine key={event.key} event={event} />
             ))}
             {showsTime(index) && (
               <li className="pt-5 pb-1 text-center text-caption text-muted">
@@ -265,8 +265,8 @@ export function MessageList({
         );
       })}
       {waiting.length === 0 &&
-        joinsBefore(messages.length).map((join) => (
-          <JoinedLine key={join.id} join={join} />
+        eventsBefore(messages.length).map((event) => (
+          <EventLine key={event.key} event={event} />
         ))}
     </ol>
   );

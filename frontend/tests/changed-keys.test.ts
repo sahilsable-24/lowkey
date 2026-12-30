@@ -13,7 +13,7 @@ const person = (id: string, receive_public = "real") => ({
   sign_public: "real",
 });
 const chats = (...members: ReturnType<typeof person>[]) =>
-  [{ id: "chat", type: "dm", members }] as unknown as Chats;
+  [{ id: "chat", type: "dm", members, former_members: [] }] as unknown as Chats;
 const look = async (list: Chats) => (await withRememberedKeys(list, "me"))[0];
 
 test("a chat keeps using the first keys, and notices a swap", async () => {

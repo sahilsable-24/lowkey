@@ -192,12 +192,15 @@ async def add_conversation_key(
         .where(Conversation.id == conversation_id)
         .with_for_update()
     )
+    members = await member_ids(session, conversation_id)
+    if user.id not in members:
+        # Removed while waiting. They would know a key that is meant to shut them out.
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Conversation not found.")
     newest = (await key_states(session, [conversation_id]))[conversation_id].number
     if data.key_number != newest + 1:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This chat already has a newer key."
         )
-    members = await member_ids(session, conversation_id)
     if sorted(copy.user_id for copy in data.copies) != sorted(members):
         raise HTTPException(
             status.HTTP_409_CONFLICT, "A chat key needs one copy for each member."

@@ -8,7 +8,6 @@ from app.dependencies import CurrentUser
 from app.models import (
     Block,
     Conversation,
-    ConversationKey,
     ConversationMember,
     FormerMember,
     InviteKey,
@@ -17,6 +16,7 @@ from app.models import (
 from app.schemas.groups import MOST_MEMBERS
 from app.schemas.invites import InvitePreview, InviteToken, JoinedGroup
 from app.services import rate_limit
+from app.services.chat_keys import key_states
 from app.services.invites import hash_token, still_works
 from app.services.live_line import nudge_friends
 from app.services.members import member_ids
@@ -77,11 +77,14 @@ async def join_group(
     if used is None:
         # Cancelled just now.
         raise NO_LONGER_WORKS
-    # Someone who was in it before starts afresh, like anyone else who joins.
-    for old in (FormerMember, ConversationKey):
-        await session.execute(
-            delete(old).where(old.conversation_id == group_id, old.user_id == user.id)
+    # Their old copies of keys stay, as a reminder that they know those.
+    await session.execute(
+        delete(FormerMember).where(
+            FormerMember.conversation_id == group_id, FormerMember.user_id == user.id
         )
+    )
+    # Someone who was in it before starts afresh, like anyone else who joins.
+    key = (await key_states(session, [group_id]))[group_id]
     # They can't read what came before, so it doesn't count as unread. Without this,
     # "Read" would also vanish from older messages, as it needs everyone.
     newest = await session.scalar(
@@ -92,7 +95,10 @@ async def join_group(
     )
     session.add(
         ConversationMember(
-            conversation_id=group_id, user_id=user.id, last_read_message_id=newest
+            conversation_id=group_id,
+            user_id=user.id,
+            last_read_message_id=newest,
+            first_key_number=key.number + 1,
         )
     )
     await session.commit()

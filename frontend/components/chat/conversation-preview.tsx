@@ -2,8 +2,8 @@
 
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import type { Conversation } from "@/lib/api/conversations";
-import { joinsIn } from "@/lib/api/joins";
+import { nameIn, type Conversation } from "@/lib/api/conversations";
+import { groupEvents } from "@/lib/api/group-events";
 import { lastMessageQuery } from "@/lib/api/messages";
 import { useMe } from "./me";
 import { TypingText, useWhoIsTyping } from "./typing";
@@ -54,9 +54,9 @@ function LastMessage({ conversation }: { conversation: Conversation }) {
   });
 
   if (!conversation.last_message) {
-    // Of all that joined, the last is the news.
-    const latest = joinsIn(conversation, me.id).at(-1);
-    return latest ? `${latest.name} joined` : "No messages yet";
+    // Of all that came and went, the last is the news.
+    const latest = groupEvents(conversation, me.id).at(-1);
+    return latest ? `${latest.name} ${latest.what}` : "No messages yet";
   }
   if (isError) return "Couldn't open the last message";
   // Not unlocked yet. The space keeps the row from changing height.
@@ -65,6 +65,5 @@ function LastMessage({ conversation }: { conversation: Conversation }) {
   if (data.text === null) return "This message can't be unlocked";
   if (data.senderId === me.id) return `You: ${data.text}`;
   if (conversation.type === "dm") return data.text;
-  const sender = conversation.members.find((one) => one.id === data.senderId);
-  return `${sender?.display_name ?? "Deleted account"}: ${data.text}`;
+  return `${nameIn(conversation, data.senderId)}: ${data.text}`;
 }

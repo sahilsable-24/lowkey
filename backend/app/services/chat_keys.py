@@ -19,13 +19,12 @@ class KeyState(NamedTuple):
 
 
 def can_open(user_id: uuid.UUID) -> ColumnElement[bool]:
-    """Only messages from this person's first key on. Older ones are from before they
-    joined, and they never get the key to those."""
+    """Only messages since this person joined. They never get the keys to older ones."""
     first = (
-        select(func.min(ConversationKey.key_number))
+        select(ConversationMember.first_key_number)
         .where(
-            ConversationKey.conversation_id == Message.conversation_id,
-            ConversationKey.user_id == user_id,
+            ConversationMember.conversation_id == Message.conversation_id,
+            ConversationMember.user_id == user_id,
         )
         .correlate(Message)
         .scalar_subquery()
@@ -54,7 +53,11 @@ async def key_states(
     )
     someone_without = (
         select(ConversationMember.user_id)
-        .where(ConversationMember.conversation_id == Conversation.id, ~has_copy)
+        .where(
+            ConversationMember.conversation_id == Conversation.id,
+            # Someone who came back may still have a copy, from the time before.
+            or_(~has_copy, ConversationMember.first_key_number > newest),
+        )
         .correlate(Conversation)
         .exists()
     )

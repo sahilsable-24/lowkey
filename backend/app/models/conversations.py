@@ -57,6 +57,8 @@ class ConversationMember(Base):
     # Everything up to here has been read. Not a foreign key: ids sort by time, so the
     # place in the chat stays right even if that message is gone.
     last_read_message_id: Mapped[uuid.UUID | None]
+    # Messages locked with older keys are from before they joined.
+    first_key_number: Mapped[int] = mapped_column(server_default=text("1"))
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )

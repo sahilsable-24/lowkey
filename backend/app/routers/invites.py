@@ -59,6 +59,8 @@ async def create_invite(
     await session.execute(
         select(Conversation.id).where(Conversation.id == group_id).with_for_update()
     )
+    # Again, because I may have left while waiting, and that cancels all links.
+    await get_my_group(group_id, user, session)
     # A good moment to tidy up those that no longer work.
     await session.execute(
         delete(InviteKey).where(

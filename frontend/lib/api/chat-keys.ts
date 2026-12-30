@@ -15,11 +15,13 @@ import { freshConversation, hasIntruder, type Conversation } from "./conversatio
 export type ChatKeys = Map<number, CryptoKey>;
 
 /**
- * A member's public keys. My own come from this device and not from the server, so it
+ * The public keys of a member, or of someone who left, to check what they wrote. My own come from this device and not from the server, so it
  * can't pass off another key as mine.
  */
 export function findMember(conversation: Conversation, id: string | null, me: Me) {
-  const member = conversation.members.find((one) => one.id === id);
+  const isThem = (one: { id: string }) => one.id === id;
+  const member =
+    conversation.members.find(isThem) ?? conversation.former_members.find(isThem);
   if (member?.id !== me.id) return member;
   const { receive_public, sign_public } = me.keys;
   return { ...member, receive_public, sign_public };

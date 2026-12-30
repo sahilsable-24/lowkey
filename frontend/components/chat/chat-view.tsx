@@ -7,15 +7,17 @@ import {
   conversationsQuery,
   friendIn,
   isTampered,
+  nameIn,
   titleOf,
   type Conversation,
 } from "@/lib/api/conversations";
-import { joinsIn } from "@/lib/api/joins";
+import { groupEvents } from "@/lib/api/group-events";
 import { messagesQuery } from "@/lib/api/messages";
 import { isSomeoneHere } from "@/lib/api/presence";
 import { readByAll } from "@/lib/api/reading";
 import { useOutbox, useSendMessage } from "@/lib/api/send-message";
 import { BlockButton } from "../friends/block-person";
+import { GroupName } from "../groups/group-people";
 import { InviteButton } from "../groups/invite-keys";
 import { BackLink } from "./back-link";
 import { ChatAvatar } from "./chat-avatar";
@@ -61,6 +63,8 @@ function Header({ conversation }: { conversation?: Conversation }) {
             <div className="min-w-0">
               {friend ? (
                 <FriendName key={friend.id} friend={friend} />
+              ) : conversation.type === "group" ? (
+                <GroupName key={conversation.id} group={conversation} />
               ) : (
                 <h2 className="truncate text-heading">{title}</h2>
               )}
@@ -106,11 +110,9 @@ function Messages({ conversation }: { conversation: Conversation }) {
   // Its messages may not open at all, so don't wait for them.
   if (!data && tampered) return <TamperedNotice conversation={conversation} />;
   if (!data) return isError ? <Notice alert>{tryAgain}</Notice> : null;
-  const nameOf = (id: string | null) =>
-    conversation.members.find((member) => member.id === id)?.display_name ??
-    "Deleted account";
-  const joins = joinsIn(conversation, me.id);
-  const isEmpty = data.messages.length + outbox.length + joins.length === 0;
+  const nameOf = (id: string | null) => nameIn(conversation, id);
+  const events = groupEvents(conversation, me.id);
+  const isEmpty = data.messages.length + outbox.length + events.length === 0;
   const canSend = conversation.can_send && !tampered;
   const isBetweenTwo = conversation.type === "dm" && conversation.members.length === 2;
   return (
@@ -127,7 +129,7 @@ function Messages({ conversation }: { conversation: Conversation }) {
         {/* Always here, so that even the first message is animated. */}
         <MessageList
           messages={data.messages}
-          joins={joins}
+          events={events}
           hasOlder={data.olderFrom !== null}
           outbox={outbox}
           onSendAgain={sendAgain}

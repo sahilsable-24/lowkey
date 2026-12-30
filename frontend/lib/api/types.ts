@@ -475,6 +475,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/groups/{group_id}/members/{user_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Leave Or Remove
+         * @description Leave a group, with my own id, or remove someone from it as its admin.
+         *
+         *     They lose access at once, and the group needs a new key before anyone writes again.
+         */
+        delete: operations["leave_or_remove_groups__group_id__members__user_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -539,6 +561,8 @@ export interface components {
             created_at: string;
             /** Members */
             members: components["schemas"]["Member"][];
+            /** Former Members */
+            former_members: components["schemas"]["FormerMemberOut"][];
             last_message: components["schemas"]["MessageOut"] | null;
             /** Can Send */
             can_send: boolean;
@@ -578,6 +602,28 @@ export interface components {
             uses: number;
             /** Token */
             token: string;
+        };
+        /**
+         * FormerMemberOut
+         * @description Someone who left while I was in the group, to check and name what they wrote.
+         */
+        FormerMemberOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Display Name */
+            display_name: string;
+            /** Receive Public */
+            receive_public: string;
+            /** Sign Public */
+            sign_public: string;
+            /**
+             * Left At
+             * Format: date-time
+             */
+            left_at: string;
         };
         /**
          * FriendRequestOut
@@ -1864,6 +1910,38 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["JoinedGroup"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    leave_or_remove_groups__group_id__members__user_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                group_id: string;
+                user_id: string;
+            };
+            cookie?: {
+                access_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

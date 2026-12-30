@@ -7,6 +7,8 @@ import type { components } from "./types";
 type FromServer = components["schemas"]["ConversationOut"];
 /** The keys are the remembered ones, which can differ from what the server says now. */
 type Member = FromServer["members"][number] & { keys_changed: boolean };
+/** Who left while I was in the group. Only for naming and checking what they wrote. */
+type FormerMember = FromServer["former_members"][number];
 export type Conversation = Omit<FromServer, "members"> & {
   members: Member[];
   /** It used to be with someone else, or a chat between two people became a group. */
@@ -24,6 +26,10 @@ export function withRememberedKeys(
     const { changed, ...keys } = await rememberedKeys(myId, member);
     return { ...member, ...keys, keys_changed: changed };
   }
+  async function rememberedFormer(one: FormerMember): Promise<FormerMember> {
+    const { receive_public, sign_public } = await rememberedKeys(myId, one);
+    return { ...one, receive_public, sign_public };
+  }
   async function wasReplaced({ id, type, members }: FromServer): Promise<boolean> {
     if (type !== "dm") return !(await isSameChat(myId, id));
     const others = members.filter((member) => member.id !== myId);
@@ -34,7 +40,10 @@ export function withRememberedKeys(
     chats.map(async (chat) => {
       const replaced = await wasReplaced(chat);
       const members = await Promise.all(chat.members.map(remembered));
-      return { ...chat, members, replaced };
+      const former_members = await Promise.all(
+        chat.former_members.map(rememberedFormer),
+      );
+      return { ...chat, members, former_members, replaced };
     }),
   );
 }
@@ -93,6 +102,12 @@ export function friendIn(conversation: Conversation, myId: string) {
 export function lastFromOthers(conversation: Conversation, myId: string) {
   const message = conversation.last_message;
   return message && message.sender_id !== myId ? message.id : undefined;
+}
+
+/** Also of someone who left a group. */
+export function nameIn(conversation: Conversation, userId: string | null): string {
+  const everyone = [...conversation.members, ...conversation.former_members];
+  return everyone.find(({ id }) => id === userId)?.display_name ?? "Deleted account";
 }
 
 /** A group's own name, or the other people in the chat. */
