@@ -11,7 +11,7 @@ import {
 import { useSyncExternalStore } from "react";
 import { isStillMe } from "../crypto/device-keys";
 import { lockMessage, type Me } from "../crypto/messages";
-import { chatKeysQuery } from "./chat-keys";
+import { chatKeysKey, chatKeysQuery } from "./chat-keys";
 import { api } from "./client";
 import { conversationsQuery, isTampered, type Conversation } from "./conversations";
 import { receiveMessage } from "./messages";
@@ -66,8 +66,8 @@ const sendMutation = (conversation: Conversation, me: Me) =>
       if (!(await isStillMe(me.id))) throw new Refused("The account has changed");
       if (isTampered(chat, me.id)) throw new Refused("Keys have changed");
       const keys = await client.ensureQueryData(chatKeysQuery(chat, me));
-      const keyNumber = Math.max(...keys.keys());
-      const key = keys.get(keyNumber);
+      const keyNumber = keys.writeWith;
+      const key = keys.opened.get(keyNumber);
       if (!key) throw new Refused("No key for this chat can be opened");
       const info = { conversationId: conversation.id, keyNumber };
       const { data, response } = await api.POST(
@@ -79,6 +79,8 @@ const sendMutation = (conversation: Conversation, me: Me) =>
       );
       if (data) return data;
       if (response.status === 409) {
+        // Also in case a damaged key couldn't be replaced the last time.
+        client.removeQueries({ queryKey: chatKeysKey(conversation.id) });
         await client.invalidateQueries({ queryKey: conversationsQuery.queryKey });
         throw new OldKey("Someone joined, so there is a new key");
       }

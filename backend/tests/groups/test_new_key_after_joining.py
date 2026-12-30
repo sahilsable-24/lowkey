@@ -119,3 +119,11 @@ async def test_when_everyone_joined_and_a_joined_group_comes_first(friends, grou
     joined = {m["username"]: m["joined_at"] for m in listed[0]["members"]}
     assert joined["sahil"] == joined["Asha"] == listed[0]["created_at"]
     assert joined["ravi"] > listed[0]["created_at"]
+
+
+async def test_sixty_keys_an_hour(friends, group):
+    sahil, asha, _ = friends
+    # Including the one that the group started with.
+    codes = [(await add_key(sahil, group, n, sahil, asha)).status_code for n in range(2, 62)]
+    assert codes == [201] * 59 + [429]
+    assert (await add_key(asha, group, 61, sahil, asha)).status_code == 201

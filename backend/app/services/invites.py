@@ -20,5 +20,7 @@ def hash_token(token: str) -> str:
 
 def still_works() -> ColumnElement[bool]:
     return and_(
-        InviteKey.expires_at > func.now(), InviteKey.uses < InviteKey.max_uses
+        InviteKey.expires_at > func.now(),
+        InviteKey.uses < InviteKey.max_uses,
+        InviteKey.signature.is_not(None),
     )

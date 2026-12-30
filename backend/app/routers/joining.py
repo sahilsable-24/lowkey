@@ -13,8 +13,9 @@ from app.models import (
     InviteKey,
     Message,
 )
+from app.schemas.conversations import JoinProof
 from app.schemas.groups import MOST_MEMBERS
-from app.schemas.invites import InvitePreview, InviteToken, JoinedGroup
+from app.schemas.invites import InvitePreview, InviteToken, JoinedGroup, JoinWith
 from app.services import rate_limit
 from app.services.chat_keys import key_states
 from app.services.invites import hash_token, still_works
@@ -46,13 +47,19 @@ async def look_at_invite(
             select(Conversation.name).where(Conversation.id == group_id)
         ),
         member_count=len(members),
+        group_id=group_id,
+        sign_public=await session.scalar(
+            select(InviteKey.sign_public).where(
+                InviteKey.token_hash == hash_token(data.token)
+            )
+        ),
         conversation_id=group_id if is_member else None,
     )
 
 
 @router.post("/join")
 async def join_group(
-    data: InviteToken, user: CurrentUser, session: SessionDep
+    data: JoinWith, user: CurrentUser, session: SessionDep
 ) -> JoinedGroup:
     """Become a member. Doing it again changes nothing and doesn't use the link again."""
     await rate_limit.hit(rate_limit.USE_INVITE, str(user.id))
@@ -72,11 +79,18 @@ async def join_group(
         update(InviteKey)
         .where(InviteKey.token_hash == hash_token(data.token), still_works())
         .values(uses=InviteKey.uses + 1)
-        .returning(InviteKey.id)
+        .returning(InviteKey)
     )
     if used is None:
         # Cancelled just now.
         raise NO_LONGER_WORKS
+    proof = JoinProof(
+        invited_by=used.created_by,
+        invite_public=used.sign_public,
+        invite_signature=used.signature,
+        nonce=data.nonce,
+        signature=data.signature,
+    )
     # Their old copies of keys stay, as a reminder that they know those.
     await session.execute(
         delete(FormerMember).where(
@@ -99,6 +113,7 @@ async def join_group(
             user_id=user.id,
             last_read_message_id=newest,
             first_key_number=key.number + 1,
+            proof=proof.model_dump(mode="json"),
         )
     )
     await session.commit()

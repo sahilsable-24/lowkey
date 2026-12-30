@@ -54,7 +54,9 @@ async def leave_or_remove(
 
     was_admin = leaver.role == "admin"
     await session.delete(leaver)
-    session.add(FormerMember(conversation_id=group_id, user_id=user_id))
+    session.add(
+        FormerMember(conversation_id=group_id, user_id=user_id, proof=leaver.proof)
+    )
     if was_admin and all(member.role != "admin" for member in members.values()):
         next(iter(members.values())).role = "admin"
     if user_id != user.id or was_admin:

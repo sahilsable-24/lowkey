@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
-import { deviceOwner } from "../crypto/device-keys";
+import { deviceOwner, loadDeviceKeys } from "../crypto/device-keys";
 import { isSameChat, rememberedKeys } from "../crypto/friend-keys";
+import { findStrangers } from "../crypto/known-people";
 import { api } from "./client";
 import type { components } from "./types";
 
@@ -13,13 +14,17 @@ export type Conversation = Omit<FromServer, "members"> & {
   members: Member[];
   /** It used to be with someone else, or a chat between two people became a group. */
   replaced: boolean;
+  /** The ids of members of a group who nobody seems to have invited. */
+  strangers: string[];
 };
 
 /** Everything that locks, unlocks or checks gets its keys from here. */
-export function withRememberedKeys(
+export async function withRememberedKeys(
   chats: FromServer[],
   myId: string,
 ): Promise<Conversation[]> {
+  const mine = await loadDeviceKeys(myId);
+  const me = { id: myId, sign_public: mine?.sign_public ?? "" };
   async function remembered(member: FromServer["members"][number]): Promise<Member> {
     // Mine come from this device. See `findMember`.
     if (member.id === myId) return { ...member, keys_changed: false };
@@ -43,7 +48,11 @@ export function withRememberedKeys(
       const former_members = await Promise.all(
         chat.former_members.map(rememberedFormer),
       );
-      return { ...chat, members, former_members, replaced };
+      const strangers =
+        chat.type === "group" && !replaced
+          ? await findStrangers(me, { ...chat, members, former_members })
+          : [];
+      return { ...chat, members, former_members, replaced, strangers };
     }),
   );
 }
@@ -71,8 +80,12 @@ export const conversationsQuery = queryOptions({
 
 /** Whether the people or keys are not the ones this browser remembers. */
 export function isTampered(conversation: Conversation, myId: string): boolean {
-  const { members } = conversation;
-  return hasIntruder(conversation, myId) || members.some((one) => one.keys_changed);
+  const { members, strangers } = conversation;
+  return (
+    hasIntruder(conversation, myId) ||
+    strangers.length > 0 ||
+    members.some((one) => one.keys_changed)
+  );
 }
 
 /** Whose colour the chat's avatar has: the other person, or the group itself. */
@@ -86,8 +99,9 @@ export function avatarIdOf(conversation: Conversation, myId: string): string {
  * out counts too, or a stranger could take my place. Only a dishonest server does that.
  */
 export function hasIntruder(conversation: Conversation, myId: string): boolean {
-  const { type, members, replaced } = conversation;
-  if (replaced) return true;
+  const { type, members, former_members, replaced } = conversation;
+  // Nobody can leave a chat between two people.
+  if (replaced || (type === "dm" && former_members.length > 0)) return true;
   const others = members.filter(({ id }) => id !== myId);
   return type === "dm" && (others.length > 1 || others.length === members.length);
 }

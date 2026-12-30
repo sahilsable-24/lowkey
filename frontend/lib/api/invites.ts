@@ -1,13 +1,16 @@
 // The links that let people join a group. Only its admin can see and make them.
 
 import { queryOptions } from "@tanstack/react-query";
+import { loadDeviceKeys } from "../crypto/device-keys";
+import { acceptInvitation, newInvitation } from "../crypto/invitations";
+import type { Me } from "../crypto/messages";
 import { api } from "./client";
 import { GroupRefused } from "./groups";
 import type { components } from "./types";
 
 type Schemas = components["schemas"];
 export type Invite = Schemas["InviteOut"];
-export type NewInvite = Schemas["NewInvite"];
+export type NewInvite = Pick<Schemas["NewInvite"], "lasts" | "max_uses">;
 
 /** Those of every group, for fetching them again. */
 export const invitesKey = ["invites"];
@@ -26,13 +29,17 @@ export const invitesQuery = (groupId: string) =>
     },
   });
 
-/** The secret part is only given this once. */
-export async function createInvite(groupId: string, invite: NewInvite) {
+/**
+ * The secret part of the link is only given this once: what the server recognises it by,
+ * and the key to the signed invitation, which the server never sees.
+ */
+export async function createInvite(groupId: string, invite: NewInvite, me: Me) {
+  const { secret, ...sealed } = await newInvitation(groupId, me);
   const { data, error, response } = await api.POST("/groups/{group_id}/invites", {
     params: { path: { group_id: groupId } },
-    body: invite,
+    body: { ...invite, ...sealed },
   });
-  if (data) return data;
+  if (data) return { id: data.id, secret: `${data.token}.${secret}` };
   const detail = (error as { detail?: unknown } | undefined)?.detail;
   // 401 means logged out, and the live connection takes care of that.
   if (response.status < 500 && response.status !== 401 && typeof detail === "string") {
@@ -53,8 +60,8 @@ export async function cancelInvite(groupId: string, inviteId: string) {
  * The secret comes after a "#", which browsers keep to themselves. So it never ends up in
  * the logs of a server on the way.
  */
-export function inviteLink(origin: string, token: string): string {
-  return `${origin}/join#${token}`;
+export function inviteLink(origin: string, secret: string): string {
+  return `${origin}/join#${secret}`;
 }
 
 /** "45 minutes", "24 hours" or "7 days". */
@@ -81,14 +88,38 @@ function refuse(response: Response, error: unknown): never {
   throw new Error(`Using an invite failed with ${response.status}`);
 }
 
+function partsOf(secret: string) {
+  const [token, key, ...more] = secret.split(".");
+  if (!token || !key || more.length > 0) throw new InviteGone();
+  return { token, key };
+}
+
 /** What a link leads to. Doesn't use it up. */
-export async function lookAtInvite(token: string): Promise<InvitePreview> {
+export async function lookAtInvite(secret: string): Promise<InvitePreview> {
+  const { token } = partsOf(secret);
   const { data, error, response } = await api.POST("/invites/look", { body: { token } });
   return data ?? refuse(response, error);
 }
 
 /** Gives the id of the group's chat. Joining twice is fine. */
-export async function joinGroup(token: string): Promise<string> {
-  const { data, error, response } = await api.POST("/invites/join", { body: { token } });
+export async function joinGroup(secret: string, group: InvitePreview): Promise<string> {
+  const { token, key } = partsOf(secret);
+  const me = await api.GET("/me");
+  if (!me.data) return refuse(me.response, me.error);
+  // Browsers sometimes clear stored data. Logging in brings the keys back.
+  const keys = await loadDeviceKeys(me.data.id);
+  if (!keys) throw new LoggedOut();
+  const signed = await acceptInvitation(
+    key,
+    group.sign_public ?? "",
+    group.group_id,
+    { id: me.data.id, keys },
+  ).catch(() => {
+    // The end of the link wasn't copied completely.
+    throw new InviteGone();
+  });
+  const { data, error, response } = await api.POST("/invites/join", {
+    body: { token, ...signed },
+  });
   return data?.conversation_id ?? refuse(response, error);
 }

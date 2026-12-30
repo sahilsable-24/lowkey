@@ -46,14 +46,18 @@ function decrypt(
   return crypto.subtle.decrypt(settings, key, locked);
 }
 
-async function sign(me: Me, content: string): Promise<string> {
-  return toText(
-    await crypto.subtle.sign(signing, me.keys.signPrivate, toBytes(content)),
-  );
+export async function signWith(key: CryptoKey, content: string): Promise<string> {
+  return toText(await crypto.subtle.sign(signing, key, toBytes(content)));
 }
 
+const sign = (me: Me, content: string) => signWith(me.keys.signPrivate, content);
+
 /** Throws unless `author` really signed exactly this. */
-async function verify(author: Author, signature: string, content: string) {
+export async function verify(
+  author: Pick<Author, "sign_public">,
+  signature: string,
+  content: string,
+) {
   const key = await crypto.subtle.importKey(
     "raw",
     fromText(author.sign_public),

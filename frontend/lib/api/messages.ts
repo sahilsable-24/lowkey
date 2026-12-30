@@ -67,7 +67,7 @@ async function unlock(
   keys: ChatKeys,
   me: Me,
 ): Promise<ChatMessage> {
-  const key = keys.get(message.key_number);
+  const key = keys.opened.get(message.key_number);
   const sender = findMember(conversation, message.sender_id, me);
   const info = { conversationId: conversation.id, keyNumber: message.key_number };
   const { nonce, ciphertext, signature } = message;

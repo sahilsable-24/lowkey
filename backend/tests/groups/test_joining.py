@@ -10,7 +10,17 @@ from sqlalchemy import delete, func, insert, select, update
 from app.main import app
 from app.models import Conversation, ConversationMember, InviteKey, Message, User
 from tests.friends.helpers import block, chats
-from tests.groups.helpers import cancel, create, invite, invites, join, look
+from tests.groups.helpers import (
+    JOINING,
+    SEAL,
+    cancel,
+    create,
+    invite,
+    invites,
+    join,
+    leave,
+    look,
+)
 from tests.helpers import log_in, register
 
 DEAD = (404, "This invite link doesn't work any more.")
@@ -66,6 +76,8 @@ async def test_looking_changes_nothing(session, friends, group, token):
     assert response.json() == {
         "group_name": "Roommates",
         "member_count": 2,
+        "group_id": group,
+        "sign_public": SEAL["sign_public"],
         "conversation_id": None,
     }
     assert await uses(session) == 0
@@ -222,3 +234,27 @@ async def test_everyone_in_it_hears_about_it_live(friends, group, token, connect
         while len(heard) < 3:
             await asyncio.sleep(0.01)
     assert set(heard) == {person.user_id for person in friends}
+
+
+async def test_the_signed_invitation_is_passed_on(friends, group, token):
+    sahil, asha, ravi = friends
+    await join(ravi, token)
+    [chat] = [chat for chat in await chats(asha) if chat["id"] == group]
+    proofs = {member["username"]: member["proof"] for member in chat["members"]}
+    proof = {
+        "invited_by": str(sahil.user_id),
+        "invite_public": SEAL["sign_public"],
+        "invite_signature": SEAL["signature"],
+    } | JOINING
+    assert proofs == {"sahil": None, "Asha": None, "ravi": proof}
+    # Also after leaving, because of those they may have invited.
+    await leave(ravi, group)
+    [chat] = [chat for chat in await chats(asha) if chat["id"] == group]
+    assert chat["former_members"][0]["proof"] == proof
+
+
+async def test_links_without_a_seal_do_not_work(session, friends, token):
+    await session.execute(update(InviteKey).values(sign_public=None, signature=None))
+    await session.commit()
+    assert said(await look(friends[2], token)) == DEAD
+    assert said(await join(friends[2], token)) == DEAD

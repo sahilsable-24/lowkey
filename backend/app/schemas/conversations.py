@@ -12,6 +12,7 @@ def _text_of(length: int) -> StringConstraints:
 
 
 Signature = Annotated[str, _text_of(86)]
+Nonce = Annotated[str, _text_of(16)]
 
 
 class LockedCopy(BaseModel):
@@ -41,7 +42,7 @@ class MyConversationKey(BaseModel):
 class NewMessage(BaseModel):
     client_id: uuid.UUID
     key_number: int = Field(ge=1)
-    nonce: Annotated[str, _text_of(16)]
+    nonce: Nonce
     # Room for about 4,000 characters of any language.
     ciphertext: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_-]{23,22000}$")]
     signature: Signature
@@ -103,6 +104,16 @@ class Presence(BaseModel):
     online: bool
 
 
+class JoinProof(BaseModel):
+    """The signed invitation someone joined with, for the other browsers to check."""
+
+    invited_by: uuid.UUID
+    invite_public: str
+    invite_signature: str
+    nonce: str
+    signature: str
+
+
 class Member(BaseModel):
     id: uuid.UUID
     username: str
@@ -111,6 +122,8 @@ class Member(BaseModel):
     role: str
     # The same as the chat's `created_at` for those who were there from the start.
     joined_at: datetime
+    # None if they were there from the start.
+    proof: JoinProof | None
     receive_public: str
     sign_public: str
     # Everything up to this message has been read. None if nothing has.
@@ -126,6 +139,7 @@ class FormerMemberOut(BaseModel):
     receive_public: str
     sign_public: str
     left_at: datetime
+    proof: JoinProof | None
 
 
 class ConversationOut(BaseModel):

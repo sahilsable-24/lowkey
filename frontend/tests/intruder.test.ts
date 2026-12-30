@@ -5,7 +5,7 @@ import { friendIn, type Conversation } from "../lib/api/conversations";
 import type { Me } from "../lib/crypto/messages";
 
 const chat = (type: string, ...ids: string[]) =>
-  ({ id: "chat", type, members: ids.map((id) => ({ id })) }) as Conversation;
+  ({ id: "chat", type, members: ids.map((id) => ({ id })), former_members: [], strangers: [] }) as unknown as Conversation;
 
 test("a friend is only named when it is really just the two of us", () => {
   assert.equal(friendIn(chat("dm", "me", "asha"), "me")?.id, "asha");

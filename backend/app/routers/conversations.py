@@ -29,6 +29,7 @@ from app.schemas.conversations import (
     NewMessage,
     ReadUpTo,
 )
+from app.services import rate_limit
 from app.services.blocking import blocks_around, is_closed
 from app.services.chat_keys import can_open, key_states
 from app.services.live_line import nudge_friends, send_to_users
@@ -103,6 +104,7 @@ async def list_conversations(
                 avatar_url=person.avatar_url,
                 role=member.role,
                 joined_at=member.joined_at,
+                proof=member.proof,
                 receive_public=keys.receive_public,
                 sign_public=keys.sign_public,
                 last_read_message_id=member.last_read_message_id,
@@ -135,6 +137,7 @@ async def list_conversations(
                 receive_public=keys.receive_public,
                 sign_public=keys.sign_public,
                 left_at=member.left_at,
+                proof=member.proof,
             )
         )
 
@@ -186,6 +189,7 @@ async def add_conversation_key(
     session: SessionDep,
 ) -> None:
     """Save a chat key made by a member's browser, locked once for each member."""
+    await rate_limit.hit(rate_limit.NEW_CHAT_KEY, str(user.id))
     # One at a time, so two people opening a new chat together can't make rival keys.
     await session.execute(
         select(Conversation.id)

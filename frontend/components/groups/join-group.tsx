@@ -78,13 +78,13 @@ export function JoinGroup() {
     };
   }, [router, look]);
 
-  async function join() {
-    const token = pendingInvite();
-    if (!token) return setView({ kind: "gone" });
+  async function join(group: InvitePreview) {
+    const secret = pendingInvite();
+    if (!secret) return setView({ kind: "gone" });
     setError(undefined);
     setJoining(true);
     try {
-      const chatId = await joinGroup(token);
+      const chatId = await joinGroup(secret, group);
       forgetInvite();
       await turnRing(key.current);
       router.replace(`/chats/${chatId}`);
@@ -103,12 +103,13 @@ export function JoinGroup() {
   let text: ReactNode;
   let buttons: ReactNode;
   if (view.kind === "invited") {
-    const { group_name, member_count } = view.group;
+    const { group } = view;
+    const { group_name, member_count } = group;
     title = `Join ${group_name}?`;
     text = `${member_count === 1 ? "1 person is" : `${member_count} people are`} in this group. You'll see what is written from now on, not older messages.`;
     buttons = (
       <>
-        <Button onClick={join} disabled={joining}>
+        <Button onClick={() => join(group)} disabled={joining}>
           {joining ? "Joining" : "Join group"}
         </Button>
         {!joining && (

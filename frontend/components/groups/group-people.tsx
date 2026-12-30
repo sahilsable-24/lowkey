@@ -7,6 +7,7 @@ import type { Conversation } from "@/lib/api/conversations";
 import { refreshFriends } from "@/lib/api/friend-requests";
 import { removeFromGroup } from "@/lib/api/groups";
 import { dropUnsent } from "@/lib/api/send-message";
+import { forgetPeople } from "@/lib/crypto/known-people";
 import { Avatar } from "../chat/avatar";
 import { useMe } from "../chat/me";
 import { Button } from "../ui/button";
@@ -47,6 +48,8 @@ function PeopleDialog({ group, onClose }: { group: Conversation; onClose: () => 
     }
     if (member.id === me.id) {
       dropUnsent(client, group.id);
+      // If that fails, I may be warned too often after coming back, but never too little.
+      await forgetPeople(me.id, group.id).catch(() => {});
       // The group is about to leave the list, so there is nothing to stay for.
       router.replace("/chats");
       void refreshFriends(client);

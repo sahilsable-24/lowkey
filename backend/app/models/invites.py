@@ -24,6 +24,11 @@ class InviteKey(Base):
     )
     # Only a fingerprint, so a stolen database can't be used to join.
     token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    # The invitation's own public key, signed by its maker. Its private key is only in the
+    # link: whoever joins signs with it, so that others can tell we didn't add them.
+    # Links from before this have none, and don't work any more.
+    sign_public: Mapped[str | None] = mapped_column(String(87))
+    signature: Mapped[str | None] = mapped_column(String(86))
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     max_uses: Mapped[int]
     uses: Mapped[int] = mapped_column(server_default=text("0"))

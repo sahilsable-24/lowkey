@@ -624,6 +624,7 @@ export interface components {
              * Format: date-time
              */
             left_at: string;
+            proof: components["schemas"]["JoinProof"] | null;
         };
         /**
          * FriendRequestOut
@@ -688,6 +689,13 @@ export interface components {
             group_name: string;
             /** Member Count */
             member_count: number;
+            /**
+             * Group Id
+             * Format: uuid
+             */
+            group_id: string;
+            /** Sign Public */
+            sign_public: string | null;
             /** Conversation Id */
             conversation_id: string | null;
         };
@@ -695,6 +703,34 @@ export interface components {
         InviteToken: {
             /** Token */
             token: string;
+        };
+        /**
+         * JoinProof
+         * @description The signed invitation someone joined with, for the other browsers to check.
+         */
+        JoinProof: {
+            /**
+             * Invited By
+             * Format: uuid
+             */
+            invited_by: string;
+            /** Invite Public */
+            invite_public: string;
+            /** Invite Signature */
+            invite_signature: string;
+            /** Nonce */
+            nonce: string;
+            /** Signature */
+            signature: string;
+        };
+        /** JoinWith */
+        JoinWith: {
+            /** Token */
+            token: string;
+            /** Nonce */
+            nonce: string;
+            /** Signature */
+            signature: string;
         };
         /** JoinedGroup */
         JoinedGroup: {
@@ -772,6 +808,7 @@ export interface components {
              * Format: date-time
              */
             joined_at: string;
+            proof: components["schemas"]["JoinProof"] | null;
             /** Receive Public */
             receive_public: string;
             /** Sign Public */
@@ -889,6 +926,10 @@ export interface components {
             lasts: "1h" | "1d" | "7d";
             /** Max Uses */
             max_uses: number;
+            /** Sign Public */
+            sign_public: string;
+            /** Signature */
+            signature: string;
         };
         /** NewKeys */
         NewKeys: {
@@ -1898,7 +1939,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["InviteToken"];
+                "application/json": components["schemas"]["JoinWith"];
             };
         };
         responses: {

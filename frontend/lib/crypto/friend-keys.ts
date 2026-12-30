@@ -10,20 +10,20 @@ type Friend = Pick<
   "id" | "receive_public" | "sign_public"
 >;
 type PublicKeys = Omit<Friend, "id">;
-/** `about` is a friend or a chat. */
-type Row = { myId: string; about: string; value: string };
+/** `about` is a friend, a chat or the people in a group. */
+export type Row = { myId: string; about: string; value: string };
 
 // Apart from my own keys, because this has to survive logging out. Otherwise a swap
 // between two logins would go unnoticed.
 // To change the layout, raise the version and carry over what is remembered. A new name
 // would make every browser forget, and accept swapped keys as if they were the first.
 // ("lowkey-friends" was an earlier layout, given up before anyone else used the app.)
-const run = browserTable("lowkey-remembered", "seen", ["myId", "about"]);
+export const remembered = browserTable("lowkey-remembered", "seen", ["myId", "about"]);
 
 /** What was seen the first time. Throws if this browser can't look: nothing is safe then. */
 async function firstSeen(myId: string, about: string, value: string): Promise<string> {
   // Looking and saving in one go, so two tabs can't both be first.
-  const known: Row | undefined = await run("readwrite", (store) => {
+  const known: Row | undefined = await remembered("readwrite", (store) => {
     const found = store.get([myId, about]);
     found.addEventListener("success", () => {
       if (!found.result) store.put({ myId, about, value } satisfies Row);

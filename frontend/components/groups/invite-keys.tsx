@@ -15,6 +15,7 @@ import {
   type NewInvite,
 } from "@/lib/api/invites";
 import { KeyIcon } from "../brand/key-icon";
+import { useMe } from "../chat/me";
 import { useKeyTurn } from "../chat/motion";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -115,6 +116,7 @@ function InviteDialog({
   group: Conversation;
   onClose: () => void;
 }) {
+  const me = useMe();
   const client = useQueryClient();
   const query = invitesQuery(group.id);
   const { data: invites, isError, dataUpdatedAt } = useQuery(query);
@@ -132,8 +134,9 @@ function InviteDialog({
     setError(undefined);
     setMaking(true);
     try {
-      const { id, token } = await createInvite(group.id, { lasts, max_uses: maxUses });
-      setMade({ id, link: inviteLink(location.origin, token) });
+      const choice = { lasts, max_uses: maxUses };
+      const { id, secret } = await createInvite(group.id, choice, me);
+      setMade({ id, link: inviteLink(location.origin, secret) });
       setCopy("idle");
       void client.invalidateQueries({ queryKey: query.queryKey });
     } catch (problem) {

@@ -12,6 +12,7 @@ from sqlalchemy import (
     func,
     text,
 )
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
@@ -59,6 +60,9 @@ class ConversationMember(Base):
     last_read_message_id: Mapped[uuid.UUID | None]
     # Messages locked with older keys are from before they joined.
     first_key_number: Mapped[int] = mapped_column(server_default=text("1"))
+    # The signed invitation they joined with. None if they were there from the start. We
+    # can't check it and don't need to: the other members' browsers do.
+    proof: Mapped[dict | None] = mapped_column(JSONB)
     joined_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
@@ -87,6 +91,8 @@ class FormerMember(Base):
     left_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+    # Someone they invited may still be here, and that has to stay checkable.
+    proof: Mapped[dict | None] = mapped_column(JSONB)
 
 
 class ConversationKey(Base):

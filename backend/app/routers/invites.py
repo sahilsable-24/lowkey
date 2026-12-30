@@ -82,6 +82,8 @@ async def create_invite(
         token_hash=hash_token(token),
         expires_at=datetime.now(UTC) + DURATIONS[data.lasts],
         max_uses=data.max_uses,
+        sign_public=data.sign_public,
+        signature=data.signature,
     )
     session.add(invite)
     await session.commit()

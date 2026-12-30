@@ -1,5 +1,8 @@
 import uuid
 
+# The right shape, but not real. Only browsers can tell.
+SEAL = {"sign_public": "B" + "i" * 86, "signature": "j" * 86}
+JOINING = {"nonce": "n" * 16, "signature": "k" * 86}
 
 async def create(browser, *members, name="Roommates"):
     """Members are people from the tests, or plain ids."""
@@ -8,7 +11,7 @@ async def create(browser, *members, name="Roommates"):
 
 
 async def invite(browser, group, lasts="1d", max_uses=5):
-    body = {"lasts": lasts, "max_uses": max_uses}
+    body = {"lasts": lasts, "max_uses": max_uses} | SEAL
     return await browser.post(f"/groups/{group}/invites", json=body)
 
 
@@ -27,7 +30,7 @@ async def look(browser, token):
 
 
 async def join(browser, token):
-    return await browser.post("/invites/join", json={"token": token})
+    return await browser.post("/invites/join", json={"token": token} | JOINING)
 
 
 async def leave(browser, group):

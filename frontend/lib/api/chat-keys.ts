@@ -9,13 +9,26 @@ import {
 } from "../crypto/messages";
 import { isStillMe } from "../crypto/device-keys";
 import { api } from "./client";
-import { freshConversation, hasIntruder, type Conversation } from "./conversations";
+import {
+  freshConversation,
+  hasIntruder,
+  isTampered,
+  type Conversation,
+} from "./conversations";
 
-/** Opened chat keys by number. A key that can't be opened is left out. */
-export type ChatKeys = Map<number, CryptoKey>;
+export type ChatKeys = {
+  /** Opened keys by number. A key that can't be opened is left out. */
+  opened: Map<number, CryptoKey>;
+  /**
+   * The newest one for writing. Only from someone who is in the chat now, or the server
+   * could invent a former member and hand out a key it knows. 0 if there is none.
+   */
+  writeWith: number;
+};
 
 /**
- * The public keys of a member, or of someone who left, to check what they wrote. My own come from this device and not from the server, so it
+ * The public keys of a member, or of someone who left, to check what they wrote. My own
+ * come from this device and not from the server, so it
  * can't pass off another key as mine.
  */
 export function findMember(conversation: Conversation, id: string | null, me: Me) {
@@ -63,21 +76,46 @@ async function withUsableKey(id: string, me: Me): Promise<Conversation> {
   for (let tries = 0; tries < 4; tries += 1) {
     // Always asks the server, because the key must cover everyone who is in it now.
     const conversation = await freshConversation(id);
-    if (!conversation.needs_new_key) return conversation;
+    // With strangers I can still read what I have keys for, but they get no new one.
+    if (!conversation.needs_new_key || conversation.strangers.length > 0) {
+      return conversation;
+    }
     if (hasIntruder(conversation, me.id)) break;
     await makeNewKey(conversation, me);
   }
   throw new Error("This chat has no key that everyone can use");
 }
 
+/** Every key of the chat that I can open. */
+async function openKeys(conversation: Conversation, me: Me): Promise<ChatKeys> {
+  const opened = new Map<number, CryptoKey>();
+  let writeWith = 0;
+  for (const copy of await fetchCopies(conversation.id)) {
+    const author = findMember(conversation, copy.created_by, me);
+    if (!author) continue;
+    const info = { conversationId: conversation.id, keyNumber: copy.key_number };
+    try {
+      opened.set(copy.key_number, await openChatKey(copy, info, author, me));
+      const isIn = conversation.members.some(({ id }) => id === author.id);
+      if (isIn) writeWith = Math.max(writeWith, copy.key_number);
+    } catch {
+      // Damaged or faked. The messages it belongs to will say they can't be unlocked.
+    }
+  }
+  return { opened, writeWith };
+}
+
+/** Every version of a chat's keys. */
+export const chatKeysKey = (conversationId: string) => ["chat-keys", conversationId];
+
 export const chatKeysQuery = (conversation: Conversation, me: Me) =>
   queryOptions({
     // Asks again when there is a newer key, or when one has to be made.
     queryKey: [
-      "chat-keys",
-      conversation.id,
+      ...chatKeysKey(conversation.id),
       conversation.key_number,
       conversation.needs_new_key,
+      conversation.strangers.length > 0,
     ],
     // A key never changes once it is made.
     staleTime: Infinity,
@@ -87,20 +125,16 @@ export const chatKeysQuery = (conversation: Conversation, me: Me) =>
       const current = conversation.needs_new_key
         ? await withUsableKey(conversation.id, me)
         : conversation;
-      const copies = await fetchCopies(conversation.id);
-      if (copies.length === 0) throw new Error("This chat has no key");
-
-      const keys: ChatKeys = new Map();
-      for (const copy of copies) {
-        const author = findMember(current, copy.created_by, me);
-        if (!author) continue;
-        const info = { conversationId: conversation.id, keyNumber: copy.key_number };
-        try {
-          keys.set(copy.key_number, await openChatKey(copy, info, author, me));
-        } catch {
-          // Damaged or faked. The messages it belongs to will say they can't be unlocked.
-        }
+      const keys = await openKeys(current, me);
+      const isUsable = keys.writeWith >= current.key_number;
+      if (isUsable || isTampered(current, me.id)) return keys;
+      // The newest one is damaged, and nobody can write with an older one. Make another.
+      try {
+        await makeNewKey(current, me);
+        return await openKeys(await withUsableKey(conversation.id, me), me);
+      } catch {
+        // Then I can at least read what I have keys for.
+        return keys;
       }
-      return keys;
     },
   });

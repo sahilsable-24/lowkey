@@ -38,6 +38,8 @@ REGISTER_ADDRESS = Limit("register-address", 10, 60 * 60)
 FRIEND_REQUEST = Limit("friend-request", 20, 60 * 60)
 CREATE_GROUP = Limit("create-group", 20, 60 * 60)
 CREATE_INVITE = Limit("create-invite", 20, 60 * 60)
+# Browsers replace a key they can't open. This stops one that keeps making bad ones.
+NEW_CHAT_KEY = Limit("new-chat-key", 60, 60 * 60)
 USE_INVITE = Limit("use-invite", 60, 60 * 60)
 
 
