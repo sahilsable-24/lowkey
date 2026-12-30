@@ -21,7 +21,7 @@ backend/                 The server: accounts, messages and the database
     accounts/            Sign-up, login, logout, limits
     chat/                Messages and the live connection
     friends/             Friend requests and blocking
-    groups/              Groups
+    groups/              Groups and their invite links
 
 frontend/                The website
   app/                   The pages; each folder is a web address

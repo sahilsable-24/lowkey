@@ -8,6 +8,7 @@ from app.models.conversations import (
     Message,
 )
 from app.models.friends import Block, FriendRequest
+from app.models.invites import InviteKey
 from app.models.users import RefreshToken, User, UserKeys
 
 __all__ = [
@@ -17,6 +18,7 @@ __all__ = [
     "ConversationKey",
     "ConversationMember",
     "FriendRequest",
+    "InviteKey",
     "Message",
     "RefreshToken",
     "User",

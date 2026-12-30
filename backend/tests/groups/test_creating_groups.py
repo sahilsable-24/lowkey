@@ -5,27 +5,14 @@ import pytest
 from sqlalchemy import delete, func, select
 
 from app.models import Conversation, ConversationMember, User
-from tests.friends.helpers import block, chats, make_friends
+from tests.friends.helpers import block, chats
+from tests.groups.helpers import create
 
 REFUSED = "You can only add people you can chat with."
 
 
-async def create(browser, *members, name="Roommates"):
-    ids = [str(getattr(one, "user_id", one)) for one in members]
-    return await browser.post("/groups", json={"name": name, "member_ids": ids})
-
-
 async def groups(browser):
     return [chat for chat in await chats(browser) if chat["type"] == "group"]
-
-
-@pytest.fixture
-async def friends(people):
-    """Sahil is friends with Asha and Ravi, who don't know each other."""
-    sahil, asha, ravi = people
-    await make_friends(sahil, asha, "asha")
-    await make_friends(sahil, ravi, "ravi")
-    return people
 
 
 async def test_everyone_gets_the_group_and_only_i_am_admin(friends):

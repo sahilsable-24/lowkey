@@ -15,8 +15,9 @@ type Row = { myId: string; about: string; value: string };
 
 // Apart from my own keys, because this has to survive logging out. Otherwise a swap
 // between two logins would go unnoticed.
-// Changing the layout needs a new name, or browsers that have the old one can't open it.
-// "lowkey-friends" was used by an earlier layout.
+// To change the layout, raise the version and carry over what is remembered. A new name
+// would make every browser forget, and accept swapped keys as if they were the first.
+// ("lowkey-friends" was an earlier layout, given up before anyone else used the app.)
 const run = browserTable("lowkey-remembered", "seen", ["myId", "about"]);
 
 /** What was seen the first time. Throws if this browser can't look: nothing is safe then. */
