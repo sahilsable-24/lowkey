@@ -12,7 +12,7 @@ from app.core.config import get_settings
 from app.core.redis import redis_client
 from app.models import User
 from app.services import realtime, refresh_tokens
-from app.services.live_line import CHANNEL, OtherCopies, user_room
+from app.services.live_line import CHANNEL, OtherCopies, is_same_host, user_room
 from app.services.realtime import sio
 from app.services.security import read_access_token
 from tests.helpers import log_in, make_token, register
@@ -59,6 +59,27 @@ async def test_other_websites_are_refused(client, connect, server):
     await connect(token, Origin=server)
     with pytest.raises(ConnectionError):
         await connect(token, Origin="https://evil.example")
+
+
+@pytest.mark.parametrize(
+    "origin, allowed",
+    [
+        ("http://192.168.1.3:3000", True),
+        ("https://192.168.1.3:3000", True),
+        ("https://192.168.1.3:4000", False),
+        ("https://evil.example", False),
+        ("https://192.168.1.3:3000.evil.example", False),
+        ("https://192.168.1.3:3000@evil.example", False),
+        ("null", False),
+        (None, False),
+    ],
+)
+def test_which_pages_may_connect_while_developing(origin, allowed):
+    behind_the_website = {
+        "HTTP_HOST": "127.0.0.1:8000",
+        "HTTP_X_FORWARDED_HOST": "192.168.1.3:3000",
+    }
+    assert is_same_host(origin, behind_the_website) is allowed
 
 
 async def test_the_fallback_without_websockets_needs_a_login_too(client):

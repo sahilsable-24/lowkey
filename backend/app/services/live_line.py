@@ -3,6 +3,7 @@
 import asyncio
 import uuid
 from collections.abc import Awaitable, Callable, Iterable
+from urllib.parse import urlsplit
 
 import socketio
 from pydantic import BaseModel
@@ -51,8 +52,21 @@ other_copies = OtherCopies(
     redis_options=dict(GIVE_UP_QUICKLY),
 )
 
+
+def is_same_host(origin: str | None, environ: dict) -> bool:
+    """Whether a page comes from our own website, over http or https."""
+    host = environ.get("HTTP_X_FORWARDED_HOST") or environ.get("HTTP_HOST")
+    return bool(origin and host) and urlsplit(origin).netloc == host
+
+
 # By default it refuses other websites, so they can't connect using someone's login.
-sio = socketio.AsyncServer(async_mode="asgi", client_manager=other_copies)
+# While developing, the website is also opened over https for phones, but it doesn't pass
+# that on, and the default would refuse it.
+sio = socketio.AsyncServer(
+    async_mode="asgi",
+    client_manager=other_copies,
+    cors_allowed_origins=is_same_host if get_settings().env == "development" else None,
+)
 
 
 def user_room(user_id: uuid.UUID) -> str:

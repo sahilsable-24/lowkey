@@ -4,6 +4,8 @@ import type { NextConfig } from "next";
 const backendUrl = process.env.BACKEND_URL ?? "http://127.0.0.1:8000";
 
 const nextConfig: NextConfig = {
+  // Lets a phone on the same Wi-Fi open the website while developing.
+  allowedDevOrigins: ["192.168.1.3"],
   agentRules: false,
   experimental: { agentUpgrade: false },
   turbopack: {
