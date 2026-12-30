@@ -1,11 +1,19 @@
 import uuid
 
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import exists, func, select, update
+from sqlalchemy import delete, exists, func, select, update
 
 from app.core.db import SessionDep
 from app.dependencies import CurrentUser
-from app.models import Block, Conversation, ConversationMember, InviteKey, Message
+from app.models import (
+    Block,
+    Conversation,
+    ConversationKey,
+    ConversationMember,
+    FormerMember,
+    InviteKey,
+    Message,
+)
 from app.schemas.groups import MOST_MEMBERS
 from app.schemas.invites import InvitePreview, InviteToken, JoinedGroup
 from app.services import rate_limit
@@ -69,6 +77,11 @@ async def join_group(
     if used is None:
         # Cancelled just now.
         raise NO_LONGER_WORKS
+    # Someone who was in it before starts afresh, like anyone else who joins.
+    for old in (FormerMember, ConversationKey):
+        await session.execute(
+            delete(old).where(old.conversation_id == group_id, old.user_id == user.id)
+        )
     # They can't read what came before, so it doesn't count as unread. Without this,
     # "Read" would also vanish from older messages, as it needs everyone.
     newest = await session.scalar(

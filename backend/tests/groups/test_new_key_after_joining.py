@@ -1,12 +1,11 @@
 """When someone joins, the group needs a new key before anyone can write again."""
 
 import asyncio
-import uuid
 
 import pytest
 
 from tests.friends.helpers import chats
-from tests.groups.helpers import create, invite, join
+from tests.groups.helpers import add_key, create, invite, join, send
 
 
 @pytest.fixture
@@ -18,31 +17,6 @@ async def group(friends):
     assert (await send(sahil, group, 1)).status_code == 201
     ravi.token = (await invite(sahil, group)).json()["token"]
     return group
-
-
-async def add_key(browser, group, number, *members):
-    copies = [
-        {
-            "user_id": str(member.user_id),
-            "ephemeral_public": "B" + "e" * 86,
-            "locked_key": "k" * 80,
-            "signature": "s" * 86,
-        }
-        for member in members
-    ]
-    body = {"key_number": number, "copies": copies}
-    return await browser.post(f"/conversations/{group}/keys", json=body)
-
-
-async def send(browser, group, number):
-    body = {
-        "client_id": str(uuid.uuid4()),
-        "key_number": number,
-        "nonce": "n" * 16,
-        "ciphertext": "c" * 40,
-        "signature": "s" * 86,
-    }
-    return await browser.post(f"/conversations/{group}/messages", json=body)
 
 
 async def key_state(browser, group):

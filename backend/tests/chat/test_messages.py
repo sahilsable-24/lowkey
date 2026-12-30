@@ -308,7 +308,8 @@ async def test_someone_removed_stops_receiving_at_once(
         )
     )
     await session.commit()
-    sent = await sahil.post(f"{chat}/messages", json=message())
+    await sahil.post(f"{chat}/keys", json=new_key(sahil, number=2))
+    sent = await sahil.post(f"{chat}/messages", json=message(number=2))
     assert sent.status_code == 201
     last = (await stranger.post(f"{other}/messages", json=message())).json()
 

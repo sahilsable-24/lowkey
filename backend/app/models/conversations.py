@@ -68,6 +68,25 @@ class ConversationMember(Base):
     )
 
 
+class FormerMember(Base):
+    """Someone who left a group or was removed. Has no access any more.
+
+    The others still need their name and public keys, to check what they wrote.
+    """
+
+    __tablename__ = "former_members"
+
+    conversation_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"), primary_key=True
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    left_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )
+
+
 class ConversationKey(Base):
     """One member's locked copy of a chat key. We can't open it."""
 

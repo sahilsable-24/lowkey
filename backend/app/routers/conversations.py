@@ -2,7 +2,7 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
-from sqlalchemy import func, or_, select, true, update
+from sqlalchemy import and_, func, or_, select, true, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import aliased
 
@@ -12,12 +12,14 @@ from app.models import (
     Conversation,
     ConversationKey,
     ConversationMember,
+    FormerMember,
     Message,
     User,
     UserKeys,
 )
 from app.schemas.conversations import (
     ConversationOut,
+    FormerMemberOut,
     Member,
     MessageOut,
     MessagePage,
@@ -108,6 +110,34 @@ async def list_conversations(
             )
         )
 
+    # After the members, so someone leaving right now is in at least one of the two.
+    left = await session.execute(
+        select(FormerMember, User, UserKeys)
+        .join(User, User.id == FormerMember.user_id)
+        .join(UserKeys, UserKeys.user_id == User.id)
+        .join(
+            ConversationMember,
+            and_(
+                ConversationMember.conversation_id == FormerMember.conversation_id,
+                ConversationMember.user_id == user.id,
+            ),
+        )
+        # Those from before my time are none of my business.
+        .where(FormerMember.left_at > ConversationMember.joined_at)
+        .order_by(FormerMember.left_at, User.id)
+    )
+    former: dict[uuid.UUID, list[FormerMemberOut]] = {}
+    for member, person, keys in left:
+        former.setdefault(member.conversation_id, []).append(
+            FormerMemberOut(
+                id=person.id,
+                display_name=person.display_name,
+                receive_public=keys.receive_public,
+                sign_public=keys.sign_public,
+                left_at=member.left_at,
+            )
+        )
+
     def is_with(conversation: Conversation, people: set[uuid.UUID]) -> bool:
         """Only for chats between two people."""
         return conversation.type == "dm" and any(
@@ -121,6 +151,7 @@ async def list_conversations(
             name=conversation.name,
             created_at=conversation.created_at,
             members=members[conversation.id],
+            former_members=former.get(conversation.id, []),
             last_message=message and MessageOut.model_validate(message),
             can_send=not is_with(conversation, of_me),
             key_number=keys_of[conversation.id].number,
@@ -220,7 +251,7 @@ async def send_message(
     Sending the same `client_id` again changes nothing.
     """
     key = (await key_states(session, [conversation_id]))[conversation_id]
-    # Someone who just joined couldn't read it, so their arrival makes the old key useless.
+    # Someone who just joined couldn't read it, and someone who left still could.
     if data.key_number != key.number or key.needs_new:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Use the latest key for this chat."

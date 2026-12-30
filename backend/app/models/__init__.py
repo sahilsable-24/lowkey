@@ -5,6 +5,7 @@ from app.models.conversations import (
     Conversation,
     ConversationKey,
     ConversationMember,
+    FormerMember,
     Message,
 )
 from app.models.friends import Block, FriendRequest
@@ -17,6 +18,7 @@ __all__ = [
     "Conversation",
     "ConversationKey",
     "ConversationMember",
+    "FormerMember",
     "FriendRequest",
     "InviteKey",
     "Message",

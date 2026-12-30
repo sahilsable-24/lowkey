@@ -118,12 +118,23 @@ class Member(BaseModel):
     online: bool
 
 
+class FormerMemberOut(BaseModel):
+    """Someone who left while I was in the group, to check and name what they wrote."""
+
+    id: uuid.UUID
+    display_name: str
+    receive_public: str
+    sign_public: str
+    left_at: datetime
+
+
 class ConversationOut(BaseModel):
     id: uuid.UUID
     type: str
     name: str | None
     created_at: datetime
     members: list[Member]
+    former_members: list[FormerMemberOut]
     last_message: MessageOut | None
     # False if the other person blocked me. They are never named as the reason.
     can_send: bool

@@ -13,6 +13,7 @@ from app.routers import (
     groups,
     invites,
     joining,
+    leaving,
     users,
 )
 
@@ -40,6 +41,7 @@ app.include_router(blocks.router)
 app.include_router(groups.router)
 app.include_router(invites.router)
 app.include_router(joining.router)
+app.include_router(leaving.router)
 app.mount("/socket.io", realtime_app)
 
 @app.get("/health")

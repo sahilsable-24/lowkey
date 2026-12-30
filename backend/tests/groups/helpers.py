@@ -1,3 +1,6 @@
+import uuid
+
+
 async def create(browser, *members, name="Roommates"):
     """Members are people from the tests, or plain ids."""
     ids = [str(getattr(one, "user_id", one)) for one in members]
@@ -25,3 +28,36 @@ async def look(browser, token):
 
 async def join(browser, token):
     return await browser.post("/invites/join", json={"token": token})
+
+
+async def leave(browser, group):
+    return await remove(browser, group, browser)
+
+
+async def remove(browser, group, member):
+    return await browser.delete(f"/groups/{group}/members/{member.user_id}")
+
+
+async def add_key(browser, group, number, *members):
+    copies = [
+        {
+            "user_id": str(member.user_id),
+            "ephemeral_public": "B" + "e" * 86,
+            "locked_key": "k" * 80,
+            "signature": "s" * 86,
+        }
+        for member in members
+    ]
+    body = {"key_number": number, "copies": copies}
+    return await browser.post(f"/conversations/{group}/keys", json=body)
+
+
+async def send(browser, group, number):
+    body = {
+        "client_id": str(uuid.uuid4()),
+        "key_number": number,
+        "nonce": "n" * 16,
+        "ciphertext": "c" * 40,
+        "signature": "s" * 86,
+    }
+    return await browser.post(f"/conversations/{group}/messages", json=body)
