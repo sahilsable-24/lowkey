@@ -1,13 +1,13 @@
-"""Whether a chat's newest key is good for everyone in it. The keys themselves are locked."""
+"""Who can use which keys of a chat. The keys themselves are locked."""
 
 import uuid
 from collections.abc import Collection
 from typing import NamedTuple
 
-from sqlalchemy import func, select
+from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Conversation, ConversationKey, ConversationMember
+from app.models import Conversation, ConversationKey, ConversationMember, Message
 
 
 class KeyState(NamedTuple):
@@ -15,6 +15,21 @@ class KeyState(NamedTuple):
     number: int
     # Someone has no copy of it: the chat is new, or they just joined.
     needs_new: bool
+
+
+def can_open(user_id: uuid.UUID) -> ColumnElement[bool]:
+    """Only messages from this person's first key on. Older ones are from before they
+    joined, and they never get the key to those."""
+    first = (
+        select(func.min(ConversationKey.key_number))
+        .where(
+            ConversationKey.conversation_id == Message.conversation_id,
+            ConversationKey.user_id == user_id,
+        )
+        .correlate(Message)
+        .scalar_subquery()
+    )
+    return Message.key_number >= first
 
 
 async def key_states(

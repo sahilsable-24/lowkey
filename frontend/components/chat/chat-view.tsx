@@ -10,6 +10,7 @@ import {
   titleOf,
   type Conversation,
 } from "@/lib/api/conversations";
+import { joinsIn } from "@/lib/api/joins";
 import { messagesQuery } from "@/lib/api/messages";
 import { isSomeoneHere } from "@/lib/api/presence";
 import { readByAll } from "@/lib/api/reading";
@@ -101,7 +102,8 @@ function Messages({ conversation }: { conversation: Conversation }) {
   const nameOf = (id: string | null) =>
     conversation.members.find((member) => member.id === id)?.display_name ??
     "Deleted account";
-  const isEmpty = data.messages.length + outbox.length === 0;
+  const joins = joinsIn(conversation, me.id);
+  const isEmpty = data.messages.length + outbox.length + joins.length === 0;
   const canSend = conversation.can_send && !tampered;
   const isBetweenTwo = conversation.type === "dm" && conversation.members.length === 2;
   return (
@@ -118,6 +120,8 @@ function Messages({ conversation }: { conversation: Conversation }) {
         {/* Always here, so that even the first message is animated. */}
         <MessageList
           messages={data.messages}
+          joins={joins}
+          hasOlder={data.olderFrom !== null}
           outbox={outbox}
           onSendAgain={sendAgain}
           onDiscard={discard}

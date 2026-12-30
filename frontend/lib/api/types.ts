@@ -180,7 +180,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Messages */
+        /**
+         * List Messages
+         * @description Newest first. Someone who joined later only gets what was written since.
+         */
         get: operations["list_messages_conversations__conversation_id__messages_get"];
         put?: never;
         /**
@@ -718,6 +721,11 @@ export interface components {
             avatar_url: string | null;
             /** Role */
             role: string;
+            /**
+             * Joined At
+             * Format: date-time
+             */
+            joined_at: string;
             /** Receive Public */
             receive_public: string;
             /** Sign Public */

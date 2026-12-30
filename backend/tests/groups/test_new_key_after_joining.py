@@ -104,3 +104,44 @@ async def test_everyone_hears_about_the_new_key(friends, group, connect):
     async with asyncio.timeout(3):
         while len(heard) < 3:
             await asyncio.sleep(0.01)
+
+
+async def seen(browser, group):
+    """(their messages, the one in the chat list), by key number."""
+    page = (await browser.get(f"/conversations/{group}/messages")).json()
+    chat = next(chat for chat in await chats(browser) if chat["id"] == group)
+    last = chat["last_message"]
+    return [m["key_number"] for m in page["messages"]], last and last["key_number"]
+
+
+async def test_a_newcomer_only_gets_messages_from_since_they_joined(friends, group):
+    sahil, asha, ravi = friends
+    await join(ravi, ravi.token)
+    assert await seen(ravi, group) == ([], None)
+    assert await seen(asha, group) == ([1], 1)
+    await add_key(ravi, group, 2, *friends)
+    assert await seen(ravi, group) == ([], None)
+    await send(sahil, group, 2)
+    assert await seen(ravi, group) == ([2], 2)
+    assert await seen(asha, group) == ([2, 1], 2)
+
+
+async def test_pages_end_where_the_newcomer_joined(friends, group):
+    sahil, _, ravi = friends
+    await join(ravi, ravi.token)
+    await add_key(ravi, group, 2, *friends)
+    await send(sahil, group, 2)
+    url = f"/conversations/{group}/messages?limit=1"
+    assert (await ravi.get(url)).json()["next_before"] is None
+    assert (await sahil.get(url)).json()["next_before"] is not None
+
+
+async def test_when_everyone_joined_and_a_joined_group_comes_first(friends, group):
+    sahil, asha, ravi = friends
+    later = (await create(sahil, asha, ravi, name="Later")).json()["conversation_id"]
+    await join(ravi, ravi.token)
+    listed = await chats(ravi)
+    assert [chat["id"] for chat in listed][:2] == [group, later]
+    joined = {m["username"]: m["joined_at"] for m in listed[0]["members"]}
+    assert joined["sahil"] == joined["Asha"] == listed[0]["created_at"]
+    assert joined["ravi"] > listed[0]["created_at"]

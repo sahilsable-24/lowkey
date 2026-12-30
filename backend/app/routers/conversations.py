@@ -28,7 +28,7 @@ from app.schemas.conversations import (
     ReadUpTo,
 )
 from app.services.blocking import blocks_around, is_closed
-from app.services.chat_keys import key_states
+from app.services.chat_keys import can_open, key_states
 from app.services.live_line import nudge_friends, send_to_users
 from app.services.members import member_ids
 from app.services.presence import who_is_online
@@ -59,7 +59,7 @@ async def list_conversations(
     latest = aliased(
         Message,
         select(Message)
-        .where(Message.conversation_id == Conversation.id)
+        .where(Message.conversation_id == Conversation.id, can_open(user.id))
         .order_by(Message.id.desc())
         .limit(1)
         .lateral(),
@@ -73,7 +73,10 @@ async def list_conversations(
             )
             .outerjoin(latest, true())
             .where(ConversationMember.user_id == user.id)
-            .order_by(func.coalesce(latest.id, Conversation.id).desc())
+            .order_by(
+                func.coalesce(latest.created_at, ConversationMember.joined_at).desc(),
+                Conversation.id.desc(),
+            )
         )
     ).all()
 
@@ -97,6 +100,7 @@ async def list_conversations(
                 display_name=person.display_name,
                 avatar_url=person.avatar_url,
                 role=member.role,
+                joined_at=member.joined_at,
                 receive_public=keys.receive_public,
                 sign_public=keys.sign_public,
                 last_read_message_id=member.last_read_message_id,
@@ -184,11 +188,15 @@ async def add_conversation_key(
 @router.get("/{conversation_id}/messages")
 async def list_messages(
     conversation_id: MyConversation,
+    user: CurrentUser,
     session: SessionDep,
     before: uuid.UUID | None = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> MessagePage:
-    query = select(Message).where(Message.conversation_id == conversation_id)
+    """Newest first. Someone who joined later only gets what was written since."""
+    query = select(Message).where(
+        Message.conversation_id == conversation_id, can_open(user.id)
+    )
     if before is not None:
         query = query.where(Message.id < before)
     # One extra tells us whether there is an older page.

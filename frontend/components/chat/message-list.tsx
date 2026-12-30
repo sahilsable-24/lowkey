@@ -1,4 +1,5 @@
 import { Fragment, useMemo, useRef } from "react";
+import type { Join } from "@/lib/api/joins";
 import type { ChatMessage } from "@/lib/api/messages";
 import type { Draft, OutgoingMessage } from "@/lib/api/send-message";
 import { Avatar } from "./avatar";
@@ -33,6 +34,14 @@ function describeTime(date: Date): string {
 /** The same before and after sending, so a bubble stays the same bubble. */
 const keyOf = (one: { senderId: string | null; clientId: string }) =>
   `${one.senderId}:${one.clientId}`;
+
+function JoinedLine({ join }: { join: Join }) {
+  return (
+    <li className="mt-3 self-center px-6 py-1 text-center text-caption wrap-anywhere text-muted motion-safe:animate-appear">
+      {join.name} joined
+    </li>
+  );
+}
 
 function OutgoingStatus({
   message,
@@ -74,6 +83,8 @@ function OutgoingStatus({
 
 export function MessageList({
   messages,
+  joins,
+  hasOlder,
   outbox,
   onSendAgain,
   onDiscard,
@@ -84,6 +95,10 @@ export function MessageList({
   isGroup,
 }: {
   messages: ChatMessage[];
+  /** People who came later, in the order they did. */
+  joins: Join[];
+  /** Whether there are older messages that aren't loaded yet. */
+  hasOlder: boolean;
   outbox: OutgoingMessage[];
   onSendAgain: (draft: Draft) => void;
   onDiscard: (draft: Draft) => void;
@@ -126,13 +141,28 @@ export function MessageList({
     .slice(answered + 1)
     .findLast(({ id, deleted }) => id <= readUpTo && !deleted);
 
+  /** Who joined between this message and the one before it. */
+  function joinsBefore(index: number): Join[] {
+    // At the first unsent one, or the end of the list, come all that are left.
+    if (index > messages.length) return [];
+    const after = messages[index - 1]?.sentAt;
+    const until = messages[index]?.sentAt;
+    return joins.filter(({ at }) => {
+      if (until && at > until) return false;
+      // Those belong further up, between messages that aren't loaded yet.
+      return after ? at > after : !(hasOlder && until);
+    });
+  }
+
   /** After a quiet hour. */
   const showsTime = (index: number) =>
     index === 0 ||
     everything[index].sentAt.getTime() - everything[index - 1].sentAt.getTime() > hour;
   /** Messages in a row from one person sit closer together. */
   const followsOwn = (index: number) =>
-    !showsTime(index) && everything[index - 1].senderId === everything[index].senderId;
+    !showsTime(index) &&
+    everything[index - 1].senderId === everything[index].senderId &&
+    joinsBefore(index).length === 0;
 
   return (
     <ol
@@ -147,6 +177,9 @@ export function MessageList({
         const askToDelete = mine && id && !deleted ? () => onDelete(id) : undefined;
         return (
           <Fragment key={keyOf(message)}>
+            {joinsBefore(index).map((join) => (
+              <JoinedLine key={join.id} join={join} />
+            ))}
             {showsTime(index) && (
               <li className="pt-5 pb-1 text-center text-caption text-muted">
                 <time dateTime={sentAt.toISOString()}>{describeTime(sentAt)}</time>
@@ -231,6 +264,10 @@ export function MessageList({
           </Fragment>
         );
       })}
+      {waiting.length === 0 &&
+        joinsBefore(messages.length).map((join) => (
+          <JoinedLine key={join.id} join={join} />
+        ))}
     </ol>
   );
 }

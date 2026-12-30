@@ -109,6 +109,8 @@ class Member(BaseModel):
     display_name: str
     avatar_url: str | None
     role: str
+    # The same as the chat's `created_at` for those who were there from the start.
+    joined_at: datetime
     receive_public: str
     sign_public: str
     # Everything up to this message has been read. None if nothing has.
