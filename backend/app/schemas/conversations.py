@@ -125,3 +125,7 @@ class ConversationOut(BaseModel):
     last_message: MessageOut | None
     # False if the other person blocked me. They are never named as the reason.
     can_send: bool
+    # The newest key, 0 if there is none. If someone has no copy of it, it can't be used
+    # any more, and the next browser that needs one makes a new one.
+    key_number: int
+    needs_new_key: bool

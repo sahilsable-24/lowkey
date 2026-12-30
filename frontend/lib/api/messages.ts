@@ -4,7 +4,11 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { openMessage, type Me } from "../crypto/messages";
 import { chatKeysQuery, findMember, type ChatKeys } from "./chat-keys";
 import { api } from "./client";
-import { conversationsQuery, type Conversation } from "./conversations";
+import {
+  conversationsQuery,
+  freshConversation,
+  type Conversation,
+} from "./conversations";
 import type { components } from "./types";
 
 type LockedMessage = components["schemas"]["MessageOut"];
@@ -20,22 +24,35 @@ export type ChatMessage = {
   deleted: boolean;
 };
 
+/**
+ * The chat and its keys, good enough to unlock these messages. One locked with a newer key
+ * than I know of means that someone joined, so the people may be out of date too.
+ */
+async function chatFor(
+  messages: LockedMessage[],
+  conversation: Conversation,
+  me: Me,
+  client: QueryClient,
+) {
+  const isBehind = messages.some(({ key_number }) => key_number > conversation.key_number);
+  const chat = isBehind ? await freshConversation(conversation.id) : conversation;
+  return { chat, keys: await client.ensureQueryData(chatKeysQuery(chat, me)) };
+}
+
 async function fetchPage(
   conversation: Conversation,
   me: Me,
   client: QueryClient,
   { before, limit, signal }: { before?: string; limit?: number; signal?: AbortSignal } = {},
 ) {
-  const [keys, { data, response }] = await Promise.all([
-    client.ensureQueryData(chatKeysQuery(conversation, me)),
-    api.GET("/conversations/{conversation_id}/messages", {
-      params: { path: { conversation_id: conversation.id }, query: { before, limit } },
-      signal,
-    }),
-  ]);
+  const { data, response } = await api.GET("/conversations/{conversation_id}/messages", {
+    params: { path: { conversation_id: conversation.id }, query: { before, limit } },
+    signal,
+  });
   if (!data) throw new Error(`Fetching messages failed with ${response.status}`);
+  const { chat, keys } = await chatFor(data.messages, conversation, me, client);
   const messages = await Promise.all(
-    data.messages.map((message) => unlock(message, conversation, keys, me)),
+    data.messages.map((message) => unlock(message, chat, keys, me)),
   );
   return {
     messages: messages.reverse(),
@@ -159,8 +176,8 @@ export async function receiveMessage(client: QueryClient, message: LockedMessage
   // Still loading, or it failed. This message alone would look like the whole chat.
   if (!client.getQueryData(queryKey)) return void refresh(client, queryKey);
   try {
-    const keys = await client.ensureQueryData(chatKeysQuery(conversation, me));
-    const opened = await unlock(message, conversation, keys, me);
+    const { chat, keys } = await chatFor([message], conversation, me, client);
+    const opened = await unlock(message, chat, keys, me);
     client.setQueryData<Loaded>(
       queryKey,
       (known) => known && { ...known, messages: merge(known.messages, [opened]) },

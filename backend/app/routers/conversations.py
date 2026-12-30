@@ -28,7 +28,8 @@ from app.schemas.conversations import (
     ReadUpTo,
 )
 from app.services.blocking import blocks_around, is_closed
-from app.services.live_line import send_to_users
+from app.services.chat_keys import key_states
+from app.services.live_line import nudge_friends, send_to_users
 from app.services.members import member_ids
 from app.services.presence import who_is_online
 
@@ -76,6 +77,8 @@ async def list_conversations(
         )
     ).all()
 
+    # Before the members, so nobody can be missing from them who already has a key.
+    keys_of = await key_states(session, [c.id for c, _ in rows])
     found = await session.execute(
         select(ConversationMember, User, UserKeys)
         .join(User, User.id == ConversationMember.user_id)
@@ -116,6 +119,8 @@ async def list_conversations(
             members=members[conversation.id],
             last_message=message and MessageOut.model_validate(message),
             can_send=not is_with(conversation, of_me),
+            key_number=keys_of[conversation.id].number,
+            needs_new_key=keys_of[conversation.id].needs_new,
         )
         for conversation, message in rows
         if not is_with(conversation, by_me)
@@ -152,7 +157,8 @@ async def add_conversation_key(
         .where(Conversation.id == conversation_id)
         .with_for_update()
     )
-    if data.key_number != await _latest_key_number(session, conversation_id) + 1:
+    newest = (await key_states(session, [conversation_id]))[conversation_id].number
+    if data.key_number != newest + 1:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This chat already has a newer key."
         )
@@ -171,6 +177,8 @@ async def add_conversation_key(
         for copy in data.copies
     )
     await session.commit()
+    # So that they lock their next message with it.
+    await nudge_friends(*members)
 
 
 @router.get("/{conversation_id}/messages")
@@ -203,7 +211,9 @@ async def send_message(
 
     Sending the same `client_id` again changes nothing.
     """
-    if data.key_number != await _latest_key_number(session, conversation_id):
+    key = (await key_states(session, [conversation_id]))[conversation_id]
+    # Someone who just joined couldn't read it, so their arrival makes the old key useless.
+    if data.key_number != key.number or key.needs_new:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "Use the latest key for this chat."
         )
@@ -309,12 +319,3 @@ async def mark_read(
             conversation_id=conversation_id, user_id=user.id, message_id=message.id
         )
         await send_to_users(everyone, "message:read", read)
-
-
-async def _latest_key_number(session: SessionDep, conversation_id: uuid.UUID) -> int:
-    """0 if the chat has no key yet."""
-    return await session.scalar(
-        select(func.coalesce(func.max(ConversationKey.key_number), 0)).where(
-            ConversationKey.conversation_id == conversation_id
-        )
-    )

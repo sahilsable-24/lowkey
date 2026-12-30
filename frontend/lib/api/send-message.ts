@@ -13,7 +13,7 @@ import { isStillMe } from "../crypto/device-keys";
 import { lockMessage, type Me } from "../crypto/messages";
 import { chatKeysQuery } from "./chat-keys";
 import { api } from "./client";
-import { isTampered, type Conversation } from "./conversations";
+import { conversationsQuery, isTampered, type Conversation } from "./conversations";
 import { receiveMessage } from "./messages";
 
 /** What was written. The same `clientId` on every attempt means it is saved only once. */
@@ -23,6 +23,9 @@ export type OutgoingMessage = Draft & { state: "sending" | "offline" | "failed" 
 
 /** The server answered and said no, so asking again at once is pointless. */
 class Refused extends Error {}
+
+/** Someone just joined, or another browser made a newer key. Lock it again with that. */
+class OldKey extends Error {}
 
 const outboxKey = (conversationId: string) => ["send-message", conversationId];
 
@@ -51,11 +54,18 @@ const sendMutation = (conversation: Conversation, me: Me) =>
     // A failed message must stay until it is sent again.
     gcTime: Infinity,
     retry: (failures, error) => failures < 2 && !(error instanceof Refused),
+    retryDelay: (failures, error) =>
+      error instanceof OldKey ? 0 : Math.min(1000 * 2 ** failures, 30_000),
     mutationFn: async ({ clientId, text }: Draft, { client }) => {
+      // People may have joined since this was written.
+      const chat =
+        client
+          .getQueryData(conversationsQuery.queryKey)
+          ?.find(({ id }) => id === conversation.id) ?? conversation;
       // It would be saved under the name of whoever logged in from another tab.
       if (!(await isStillMe(me.id))) throw new Refused("The account has changed");
-      if (isTampered(conversation, me.id)) throw new Refused("Keys have changed");
-      const keys = await client.ensureQueryData(chatKeysQuery(conversation, me));
+      if (isTampered(chat, me.id)) throw new Refused("Keys have changed");
+      const keys = await client.ensureQueryData(chatKeysQuery(chat, me));
       const keyNumber = Math.max(...keys.keys());
       const key = keys.get(keyNumber);
       if (!key) throw new Refused("No key for this chat can be opened");
@@ -68,6 +78,10 @@ const sendMutation = (conversation: Conversation, me: Me) =>
         },
       );
       if (data) return data;
+      if (response.status === 409) {
+        await client.invalidateQueries({ queryKey: conversationsQuery.queryKey });
+        throw new OldKey("Someone joined, so there is a new key");
+      }
       const message = `Sending failed with ${response.status}`;
       throw response.status < 500 ? new Refused(message) : new Error(message);
     },

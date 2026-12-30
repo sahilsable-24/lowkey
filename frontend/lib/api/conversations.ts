@@ -39,16 +39,25 @@ export function withRememberedKeys(
   );
 }
 
+async function fetchConversations(signal?: AbortSignal): Promise<Conversation[]> {
+  const { data, response } = await api.GET("/conversations", { signal });
+  if (!data) throw new Error(`Fetching chats failed with ${response.status}`);
+  const myId = await deviceOwner();
+  if (!myId) throw new Error("Logged out on this browser");
+  return withRememberedKeys(data, myId);
+}
+
+/** One chat as it is right now, for when the list on screen may be behind. */
+export async function freshConversation(id: string): Promise<Conversation> {
+  const found = (await fetchConversations()).find((chat) => chat.id === id);
+  if (!found) throw new Error("This chat is gone");
+  return found;
+}
+
 /** My chats, most recently active first. */
 export const conversationsQuery = queryOptions({
   queryKey: ["conversations"],
-  queryFn: async ({ signal }) => {
-    const { data, response } = await api.GET("/conversations", { signal });
-    if (!data) throw new Error(`Fetching chats failed with ${response.status}`);
-    const myId = await deviceOwner();
-    if (!myId) throw new Error("Logged out on this browser");
-    return withRememberedKeys(data, myId);
-  },
+  queryFn: ({ signal }) => fetchConversations(signal),
 });
 
 /** Whether the people or keys are not the ones this browser remembers. */
