@@ -6,6 +6,7 @@ import { useRef, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { api, tryAgain } from "@/lib/api/client";
+import { afterLogin } from "@/lib/api/pending-invite";
 import { saveDeviceKeys } from "@/lib/crypto/device-keys";
 import { unlockKeys } from "@/lib/crypto/keys";
 import { derivePasswordSecrets } from "@/lib/crypto/password-secrets";
@@ -76,7 +77,7 @@ export function LoginForm({ notice }: { notice?: string }) {
         login.data.id,
         await unlockKeys(keys.data, keys.data.locked_by_password, unlockKey),
       );
-      router.replace("/chats");
+      router.replace(afterLogin());
     } catch {
       fail({ form: tryAgain });
     }

@@ -14,6 +14,7 @@ import {
   type Invite,
   type NewInvite,
 } from "@/lib/api/invites";
+import { KeyIcon } from "../brand/key-icon";
 import { useKeyTurn } from "../chat/motion";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -27,21 +28,6 @@ const amounts = [1, 5, 10, mostMembers - 1].map((value) => ({
   value,
   label: String(value),
 }));
-
-function KeyIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 20 20"
-      className="size-5 fill-none stroke-current stroke-[1.5]"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <circle cx="5.5" cy="10" r="3.5" />
-      <path d="M9 10h9v3M14.5 10v2.5" />
-    </svg>
-  );
-}
 
 /** A few answers beside each other, of which one is chosen. */
 function Choices<Value extends string | number>({

@@ -65,3 +65,30 @@ export function timeLeft(expiresAt: string, now: number): string {
   const hours = minutes / 60;
   return hours < 47 ? say(Math.round(hours), "hour") : say(Math.round(hours / 24), "day");
 }
+
+export type InvitePreview = Schemas["InvitePreview"];
+
+/** Expired, used up, cancelled or badly copied. The server doesn't say which. */
+export class InviteGone extends Error {}
+export class LoggedOut extends Error {}
+
+function refuse(response: Response, error: unknown): never {
+  // 422 is a text that can't be a link at all.
+  if (response.status === 404 || response.status === 422) throw new InviteGone();
+  if (response.status === 401) throw new LoggedOut();
+  const detail = (error as { detail?: unknown } | undefined)?.detail;
+  if (response.status < 500 && typeof detail === "string") throw new GroupRefused(detail);
+  throw new Error(`Using an invite failed with ${response.status}`);
+}
+
+/** What a link leads to. Doesn't use it up. */
+export async function lookAtInvite(token: string): Promise<InvitePreview> {
+  const { data, error, response } = await api.POST("/invites/look", { body: { token } });
+  return data ?? refuse(response, error);
+}
+
+/** Gives the id of the group's chat. Joining twice is fine. */
+export async function joinGroup(token: string): Promise<string> {
+  const { data, error, response } = await api.POST("/invites/join", { body: { token } });
+  return data?.conversation_id ?? refuse(response, error);
+}

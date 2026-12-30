@@ -27,6 +27,7 @@ frontend/                The website
   app/                   The pages; each folder is a web address
     (auth)/              Login and sign-up
     chats/               The chat screen, after logging in
+    join/                Where an invite link leads
     globals.css          Colours and text styles
   components/
     ui/                  Buttons, text boxes and pop-up boxes

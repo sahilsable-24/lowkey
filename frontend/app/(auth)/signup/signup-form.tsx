@@ -8,6 +8,7 @@ import { RecoveryKey } from "@/components/auth/recovery-key";
 import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { api, tryAgain } from "@/lib/api/client";
+import { afterLogin } from "@/lib/api/pending-invite";
 import { saveDeviceKeys } from "@/lib/crypto/device-keys";
 import { createKeys, newRecoveryKey, type MyKeys } from "@/lib/crypto/keys";
 import { passwordProblem } from "@/lib/password";
@@ -138,7 +139,7 @@ export function SignupForm() {
       const loggedIn = await logIn(signup.data, loginCode, keys.mine).catch(
         () => false,
       );
-      setCreated({ recoveryKey, next: loggedIn ? "/chats" : "/login" });
+      setCreated({ recoveryKey, next: loggedIn ? afterLogin() : "/login" });
     } catch {
       fail({ form: tryAgain });
     }
