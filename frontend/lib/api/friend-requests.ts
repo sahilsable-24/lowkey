@@ -4,6 +4,7 @@ import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import { blockedQuery } from "./blocks";
 import { api } from "./client";
 import { conversationsQuery } from "./conversations";
+import { invitesKey } from "./invites";
 import { refresh } from "./messages";
 import type { components } from "./types";
 
@@ -25,6 +26,8 @@ export async function refreshFriends(client: QueryClient) {
     refresh(client, friendRequestsQuery.queryKey),
     refresh(client, conversationsQuery.queryKey),
     refresh(client, blockedQuery.queryKey),
+    // Someone may have joined with a link.
+    refresh(client, invitesKey),
   ]);
 }
 

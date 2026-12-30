@@ -16,6 +16,7 @@ import { isSomeoneHere } from "@/lib/api/presence";
 import { readByAll } from "@/lib/api/reading";
 import { useOutbox, useSendMessage } from "@/lib/api/send-message";
 import { BlockButton } from "../friends/block-person";
+import { InviteButton } from "../groups/invite-keys";
 import { BackLink } from "./back-link";
 import { ChatAvatar } from "./chat-avatar";
 import { Composer } from "./composer";
@@ -44,6 +45,11 @@ function Header({ conversation }: { conversation?: Conversation }) {
   const me = useMe();
   const title = conversation && titleOf(conversation, me.id);
   const friend = conversation && friendIn(conversation, me.id);
+  // Not while the server may be cheating: its people could be the wrong ones.
+  const canInvite =
+    conversation?.type === "group" &&
+    conversation.members.find(({ id }) => id === me.id)?.role === "admin" &&
+    !isTampered(conversation, me.id);
   const here = conversation !== undefined && isSomeoneHere(conversation, me.id);
   return (
     <header className="flex h-20 shrink-0 items-center gap-3 border-b border-divider px-4 md:px-10">
@@ -69,6 +75,7 @@ function Header({ conversation }: { conversation?: Conversation }) {
               </div>
             </div>
           </div>
+          {canInvite && <InviteButton key={conversation.id} group={conversation} />}
           {friend && (
             <BlockButton
               key={friend.id}

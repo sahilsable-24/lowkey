@@ -33,13 +33,13 @@ frontend/                The website
     auth/                Password checklist, recovery key
     chat/                Chat list, open chat, message box, avatars
     friends/             Friend requests and blocking
-    groups/              Creating a group, and its key ring
+    groups/              Creating a group, its key ring and its invite links
     brand/               Logo and "keep it lowkey"
   lib/
     api/                 Talking to the server
     crypto/              Locking and unlocking messages and keys
     password.ts          Password rules
-  tests/                 Checks for the locking, the safety code and remembered keys
+  tests/                 Checks for locking, the safety code, remembered keys and invite links
 
 compose.yml              Runs the database and Redis on your computer, and a proxy for trying two servers
 ```
